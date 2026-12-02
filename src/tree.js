@@ -1,24 +1,25 @@
 // 决策树（规格 #45 的第 6 块，试用功能 tree）：按手牌回答几个「手里有 X 吗？」就走到一条路线。
-// 树是数据（src/decks/branded-tree.js，由 scripts/decision-tree.js 用 buildTree 从路线数据和 500 手的结果生成，不手改；测试核对「数据 == 重算」）。
+// 树是数据（src/decks/branded-tree.js，由 scripts/route-coverage.js（或单独的 scripts/decision-tree.js）用 buildTree 从路线数据和 500 手的路线覆盖数据生成，不手改；测试核对「数据 == 重算」）。
 // 分岔问题的措辞可手写覆盖（src/decks/branded-tree-text.js，按卡的密码；没写就用「手里有「卡名」吗？」）。
 // 树的形状：节点 { card, yes, no }（问手里有没有这张卡）或叶子 { route }（路线 id）。
 //
-// 「最好路线」的口径（和模拟里 bestRoute 同一个来源：JSONL 每手的 routeValues）：
-//   一手的 routeValues 里，值不是 null 的路线就是「这手能走通的路线」（把路线的操作原样喂给这手的牌，引擎都接得住）；
+// 「最好路线」的口径（#62 起取自路线覆盖数据 docs/route-coverage.jsonl，不再用跑模拟时记录的 routeValues，所以加了路线不用重跑模拟）：
+//   一手的 values（src/route-coverage.js 的 coveredHands）里有的路线就是「这手能走通的路线」（默认口径：路线没写的我方连锁窗口放行掉，见那个文件头）；
 //   能走通的路线里场面值（10 × 终场打断数 + 剩余手牌）最高的是这手的最好路线，并列的都算（bestRoutes 返回它们）；
 //   一条路线都走不通的手没有最好路线，树对它无从对错，不算导向正确（也不从分母里拿掉：N / 总手数）。
-//   另给一个更严的数：树指的路线走出的场面值等于这手的最好场面值（搜索和路线里更高的那个，row.value）。
+//   另给一个更严的数：树指的路线走出的场面值等于这手的最好场面值（跑模拟时的最好值 value 和各路线值里最高的那个）。
 // 生成：从起手速查里出现的卡（deck.lookup 的关键卡、搭的卡、缺卡时手里有的卡）里挑问题，贪心：每个节点选能让「叶子路线命中的手数」增加最多的卡，
 // 增加 0 就不再分；每条路线自己的起手（route.hand）也当一个很轻的样本（权重 1，真实的一手是 1000），所以一手都没赢过的路线，只要能靠这些卡分出来也会有叶子；
 // 同分取先出现的卡、先排的路线。深度没有另外限制，每个问题都至少让一手（或一条路线）多对。纯函数。
 import { cardOf } from './deck.js';
 
+export const TREE_PATH = 'src/decks/branded-tree.js';
 export const REAL = 1000; // 真实的一手的权重
 export const CANON = 1; // 路线自己的起手的权重
 
-// 这手最好的路线（并列都算）：路线 id 列表；一条都走不通是 []
-export function bestRoutes(row) {
-  const walk = Object.entries(row.routeValues ?? {}).filter(([, v]) => v !== null);
+// 这手最好的路线（并列都算）：路线 id 列表；一条都走不通是 []。hand 是 coveredHands 的一项（只看 values）
+export function bestRoutes(hand) {
+  const walk = Object.entries(hand.values ?? {});
   if (!walk.length) return [];
   const top = Math.max(...walk.map(([, v]) => v));
   return walk.filter(([, v]) => v === top).map(([id]) => id);
@@ -36,11 +37,12 @@ export function questionsOf(tree) {
   return [...new Set([tree.card, ...questionsOf(tree.yes), ...questionsOf(tree.no)])];
 }
 
-export function buildTree(deck, rows) {
+// hands：coveredHands 的结果（每手的起手和走得通的路线的场面值）
+export function buildTree(deck, hands) {
   const ids = deck.routes.map((r) => r.id);
   const cards = treeCards(deck);
   const samples = [
-    ...rows.map((r) => ({ hand: new Set(r.hand), best: bestRoutes(r), w: REAL })).filter((s) => s.best.length),
+    ...hands.map((h) => ({ hand: new Set(h.hand), best: bestRoutes(h), w: REAL })).filter((s) => s.best.length),
     ...deck.routes.map((r) => ({ hand: new Set(r.hand), best: [r.id], w: CANON })),
   ];
   const score = (ss) => { // 这批样本里最多能命中多少权重，和用哪条路线
@@ -78,20 +80,20 @@ export function leavesOf(tree, path = []) {
   return [...leavesOf(tree.yes, [...path, { card: tree.card, has: true }]), ...leavesOf(tree.no, [...path, { card: tree.card, has: false }])];
 }
 
-// 导向正确率：对每一手走树，数走到的路线是不是最好路线。口径见文件头
-export function scoreTree(tree, rows) {
-  const out = { total: rows.length, withRoute: 0, noRoute: 0, correct: 0, strict: 0, perRoute: {}, single: null };
+// 导向正确率：对每一手走树，数走到的路线是不是最好路线。口径见文件头；hands 同 buildTree
+export function scoreTree(tree, hands) {
+  const out = { total: hands.length, withRoute: 0, noRoute: 0, correct: 0, strict: 0, perRoute: {}, single: null };
   const bestCount = {};
-  for (const row of rows) {
-    const best = bestRoutes(row);
-    const leaf = walkTree(tree, row.hand);
+  for (const h of hands) {
+    const best = bestRoutes(h);
+    const leaf = walkTree(tree, h.hand);
     const slot = (out.perRoute[leaf] ??= { reached: 0, correct: 0 });
     slot.reached++;
     for (const id of best) bestCount[id] = (bestCount[id] ?? 0) + 1;
     if (!best.length) { out.noRoute++; continue; }
     out.withRoute++;
     if (best.includes(leaf)) { out.correct++; slot.correct++; }
-    if (row.routeValues[leaf] === row.value) out.strict++;
+    if (h.values[leaf] === Math.max(h.value, ...Object.values(h.values))) out.strict++;
   }
   const top = Object.entries(bestCount).sort((a, b) => b[1] - a[1])[0];
   out.single = top ? { route: top[0], correct: top[1] } : { route: null, correct: 0 };
@@ -148,8 +150,8 @@ export function treeView(deck, routes) {
   return { root, leaves: flat(root, []) };
 }
 
-// 生成的数据文件的全文（scripts/decision-tree.js 写它；测试用它核对提交的文件）
-export const treeFileText = (tree) => `// 烙印的决策树（试用功能 tree，#52）：由 scripts/decision-tree.js 从路线数据和 docs/opening-analysis.jsonl 生成，不手改；测试核对它等于重算的结果。
+// 生成的数据文件的全文（scripts/route-coverage.js 和 scripts/decision-tree.js 写它；测试用它核对提交的文件）
+export const treeFileText = (tree) => `// 烙印的决策树（试用功能 tree，#52）：由 scripts/route-coverage.js（或 scripts/decision-tree.js）从路线数据、docs/opening-analysis.jsonl 和 docs/route-coverage.jsonl 生成，不手改；测试核对它等于重算的结果。
 // 节点 { card, yes, no }：手里有这张卡（密码）走 yes，没有走 no；叶子 { route }：路线 id。口径和生成规则见 src/tree.js 文件头。问题的措辞覆盖在 branded-tree-text.js。
 export const TREE = ${JSON.stringify(tree, null, 2)};
 `;

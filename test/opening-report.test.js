@@ -22,7 +22,10 @@ const row = (index, hand, keys, interrupts, handLeft, extra = {}) => ({
   searchValue: 10 * interrupts + handLeft, routeValue: null, bestRoute: null, routeValues: { 'white-albaz': null }, capped: false, nodes: 100 * (index + 1), maxNodes: 5000, ms: 1000, searchReplayOk: true, steps: [step(`第 ${index} 手`)], ...extra,
 });
 // 覆盖数据（docs/route-coverage.jsonl 的格式）照每手记录的 routeValues 写：走得通 = 值不是 null
-const recorded = (rows) => rows.map((r) => ({ index: r.index, seed: r.seed, routes: Object.keys(r.routeValues).filter((id) => r.routeValues[id] !== null), withPass: [] }));
+const recorded = (rows) => rows.map((r) => {
+  const routes = Object.keys(r.routeValues).filter((id) => r.routeValues[id] !== null);
+  return { index: r.index, seed: r.seed, routes, withPass: [], values: Object.fromEntries(routes.map((id) => [id, r.routeValues[id]])) };
+});
 const ROWS = [
   row(0, [A, ASH, G, SUP, LOCK], [A], 3, 2, { routeValue: 24, bestRoute: 'white-albaz', routeValues: { 'white-albaz': 24 } }),
   row(1, [A, ASH, ASH, FARA, LOCK], [A], 2, 3, { source: 'white-albaz', searchValue: 22, routeValue: 24, bestRoute: 'white-albaz', routeValues: { 'white-albaz': 24 }, value: 24, capped: true }),
@@ -126,7 +129,10 @@ const BLOCK_ROWS = (() => {
   ];
 })();
 // 能走通的手：第 0（严格拼得出）、4（拼不出）、5（只有放宽拼得出）手。÷能走通的 3 手：严格 1 手，放宽 2 手
-const BLOCK_COVERAGE = BLOCK_ROWS.map((r) => ({ index: r.index, seed: r.seed, routes: { 0: ['white-saint'], 4: ['white-albaz'], 5: ['aluber'] }[r.index] ?? [], withPass: [] }));
+const BLOCK_COVERAGE = BLOCK_ROWS.map((r) => {
+  const routes = { 0: ['white-saint'], 4: ['white-albaz'], 5: ['aluber'] }[r.index] ?? [];
+  return { index: r.index, seed: r.seed, routes, withPass: [], values: Object.fromEntries(routes.map((id) => [id, 20])) };
+});
 
 describe('积木覆盖率：只用积木能拼出多少手的最好展开', () => {
   const { blocks } = analyze(BLOCK_ROWS, BRANDED, { coverage: BLOCK_COVERAGE, minLiftHands: 1 });
@@ -230,10 +236,10 @@ describe('报告文字：同一份 JSONL 同一份报告', () => {
   test('第一节是路线覆盖；决策树的「÷能走通的手」按覆盖数据，不按 routeValues（覆盖数据说一手都走不通时分子分母都是 0）', () => {
     assert.match(text, /^# [^\n]*\n\n[^\n]*\n\n## 路线覆盖\n/);
     assert.match(text, /\*\*÷能走通的 2 手\*\*（见「路线覆盖」）：正确 2 手/);
-    const none = recorded(ROWS).map((c) => ({ ...c, routes: [] }));
+    const none = recorded(ROWS).map((c) => ({ ...c, routes: [], values: {} }));
     const changed = buildReport(ROWS, BRANDED, { coverage: none, minLiftHands: 1 });
     assert.match(changed, /\*\*÷能走通的 0 手\*\*（见「路线覆盖」）：正确 0 手/);
-    assert.match(changed, /有 2 手走得通的路线和跑模拟时记录的/);
+    assert.match(changed, /有 2 手照原样走得通的路线和跑模拟时记录的/);
   });
 
   test('写明手数、总种子、上限、超上限手数，和重算、重放的命令', () => {

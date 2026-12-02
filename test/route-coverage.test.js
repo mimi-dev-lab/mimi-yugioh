@@ -8,11 +8,12 @@ import { fileURLToPath } from 'node:url';
 import { BRANDED } from '../src/decks/branded.js';
 import { parseJsonl } from '../src/opening-report.js';
 import { TOP_TYPES, coverageLines, coverageStats, coverageText, coverRows, headline, playableRoutes, typeName } from '../src/route-coverage.js';
+import { playRoute } from '../src/route.js';
 import { ENGINE_DIR, openTestEngine } from './helpers.js';
 
 // A 白之落胤、B 烙印融合、C 阿卢绯尔、E 白之圣女（起手速查里的先后：A、B、C、天底、E、气炎、阿尔白斯）；手坑：灰流丽、增殖的Z、原初之神 法拉、抽牌小丑与封锁鸟
 const A = 73819701; const B = 44362883; const C = 62962630; const E = 55273560;
-const ASH = 14558127; const G = 23434538; const FARA = 82344137; const LOCK = 94145021;
+const ASH = 14558127; const G = 23434538; const FARA = 82344137; const LOCK = 94145021; const VIRTUOUS = 30271097;
 const route = (id) => BRANDED.routes.find((r) => r.id === id);
 const BRICK = [ASH, ASH, G, FARA, LOCK];
 
@@ -23,7 +24,7 @@ const row = (index, hand, playable = []) => ({
   routeValues: Object.fromEntries(BRANDED.routes.map((r) => [r.id, playable.includes(r.id) ? 20 : null])),
   capped: false, nodes: 10, maxNodes: 40, ms: 1, searchReplayOk: true, steps: [{ text: '结束回合', do: ['end-turn'] }],
 });
-const cover = (r, routes, withPass = []) => ({ index: r.index, seed: r.seed, routes, withPass });
+const cover = (r, routes, withPass = []) => ({ index: r.index, seed: r.seed, routes, withPass, values: Object.fromEntries([...routes, ...withPass].map((id) => [id, 20])) });
 
 describe('统计：走得通的手、走不通的手按起手类型排', () => {
   const rows = [
@@ -72,21 +73,28 @@ describe('统计：走得通的手、走不通的手按起手类型排', () => {
     assert.equal(s.perRoute.find((r) => r.id === 'white-albaz').hands, 1);
     assert.equal(s.perRoute.reduce((n, r) => n + r.hands, 0), 1);
     assert.equal(s.unlikeRecorded, 0);
-    const changed = coverage.map((c) => (c.index === 1 ? { ...c, routes: ['white-saint'] } : c));
+    const changed = coverage.map((c) => (c.index === 1 ? cover(c, ['white-saint']) : c));
     assert.equal(coverageStats(rows, BRANDED, changed).unlikeRecorded, 1);
-    assert.match(coverageLines(BRANDED, coverageStats(rows, BRANDED, changed)).join('\n'), /有 1 手走得通的路线和跑模拟时记录的/);
+    assert.match(coverageLines(BRANDED, coverageStats(rows, BRANDED, changed)).join('\n'), /有 1 手照原样走得通的路线和跑模拟时记录的/);
     assert.match(coverageLines(BRANDED, s).join('\n'), /逐手一致/);
   });
 
-  test('放行连锁窗口后才走得通（withPass）：单独计数，不进「走得通」；起手类型、每条路线各记一列；写进第一节', () => {
-    const lenient = coverage.map((c) => (c.index === 1 ? { ...c, withPass: ['white-saint'] } : c));
+  test('放行连锁窗口后才走得通（withPass）算走得通（默认口径），起手类型里不再算走不通；照原样的手数另记，每条路线也另记照原样的；写进第一节', () => {
+    const lenient = coverage.map((c) => (c.index === 1 ? cover(c, [], ['white-saint']) : c));
     const t = coverageStats(rows, BRANDED, lenient);
-    assert.equal(t.playable, 1);
-    assert.equal(t.onlyWithPass, 1);
-    assert.deepEqual(t.topTypes.map((x) => x.withPass), [0, 1, 0, 0, 0]);
-    assert.equal(t.perRoute.find((r) => r.id === 'white-saint').withPass, 1);
-    assert.match(coverageLines(BRANDED, t).join('\n'), /走不通的手里有 1 手[^\n]*算上它们是 2\/8 手/);
+    assert.equal(t.playable, 2);
+    assert.equal(t.asIs, 1);
+    assert.deepEqual([...t.playableIndexes].sort(), [0, 1]);
+    assert.deepEqual(t.topTypes.map((x) => [x.keys, x.n]), [[[C, E], 2], [[B], 1], [[C], 1], [[E], 1], [[], 1]]);
+    assert.deepEqual(t.perRoute.find((r) => r.id === 'white-saint'), { id: 'white-saint', name: route('white-saint').name, hands: 1, asIs: 0 });
+    const text = coverageLines(BRANDED, t).join('\n');
+    assert.match(text, /\*\*2\/8 手至少有一条路线走得通\*\*/);
+    assert.match(text, /照原样[^\n]*1\/8 手/);
     assert.throws(() => coverageStats(rows, BRANDED, coverage.map((c) => (c.index === 0 ? { ...c, withPass: ['gone'] } : c))), /路线 gone 不在卡组数据里/);
+  });
+
+  test('走得通的路线缺场面值：抛错并提示重跑', () => {
+    assert.throws(() => coverageStats(rows, BRANDED, coverage.map((c) => (c.index === 0 ? { ...c, values: {} } : c))), /缺走得通的路线的场面值[\s\S]*route-coverage\.js/);
   });
 
   test('覆盖数据和 JSONL 对不上：手数不同、种子不同、少一手、路线不在卡组数据里，都抛错并提示重跑', () => {
@@ -108,17 +116,32 @@ describe('一手里走得通的路线：要的起手卡在手里，并且引擎�
   });
 
   test('全是手坑：一条都走不通', async () => {
-    assert.deepEqual(await playableRoutes(engine, BRANDED, { hand: BRICK, seed: 7 }), { routes: [], withPass: [] });
+    assert.deepEqual(await playableRoutes(engine, BRANDED, { hand: BRICK, seed: 7 }), { routes: [], withPass: [], values: {} });
   });
 
   test('白之圣女线的起手换进一张增殖的Z：回合开始多一个路线没写的连锁窗口，照原样走不通，放行掉才走得通（记在 withPass）', async () => {
     const hand = [...route('white-saint').hand.slice(0, 4), G];
-    assert.deepEqual(await playableRoutes(engine, BRANDED, { hand, seed: 7 }), { routes: [], withPass: ['white-saint'] });
+    const r = await playableRoutes(engine, BRANDED, { hand, seed: 7 });
+    assert.deepEqual([r.routes, r.withPass], [[], ['white-saint']]);
   });
 
-  test('放行只管连锁窗口：缺了路线后面要的卡（阿卢绯尔线的超融合换成手坑）放行后也走不通', async () => {
-    const hand = [route('aluber').needs, ASH, G, FARA, LOCK];
-    assert.deepEqual(await playableRoutes(engine, BRANDED, { hand, seed: 7 }), { routes: [], withPass: [] });
+  test('同一个诱发换了提示形式：起手有落胤与圣女时，结束阶段吞喰圣痕之龙的检索不再单独问发不发动，而是并进连锁窗口；放行模式选窗口里吞喰圣痕之龙的发动，照原样走不通', async () => {
+    const hand = [route('aluber').needs, VIRTUOUS, ...route('aluber').hand.slice(2)];
+    const r = await playableRoutes(engine, BRANDED, { hand, seed: 7 });
+    assert.deepEqual([r.routes, r.withPass], [[], ['aluber']]);
+  });
+
+  test('每条走得通的路线（两种都算）记下场面值：10 × 终场打断数 + 剩余手牌', async () => {
+    const r = await playableRoutes(engine, BRANDED, { hand: route('white-saint').hand, seed: 7 });
+    assert.equal(r.values['white-saint'], 24); // 三英 + 卡尔塔西亚两个打断，剩 4 张手牌
+    assert.deepEqual(Object.keys(r.values).sort(), [...r.routes, ...r.withPass].sort());
+  });
+
+  test('放行只管连锁窗口和提示形式：缺了路线后面要从卡组叫的卡（白之落胤只带 1 张，已在手里，阿卢绯尔线第 9 步灰烬龙叫不到它）放行后也走不通', async () => {
+    const hand = [route('aluber').needs, A, ...route('aluber').hand.slice(2)];
+    await assert.rejects(playRoute(engine, BRANDED, { ...route('aluber'), hand }, { seed: 7, passExtraChains: true, yesCodes: (await playRoute(engine, BRANDED, route('aluber'))).yesCodes }), /第 9 步/);
+    const r = await playableRoutes(engine, BRANDED, { hand, seed: 7 });
+    assert.ok(![...r.routes, ...r.withPass].includes('aluber'));
   });
 });
 
