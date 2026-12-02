@@ -12,7 +12,7 @@
 // playRoute 的选项 passExtraChains（默认关，只有路线覆盖 src/route-coverage.js 用）：起手里有路线以外能连锁的卡（手坑、落胤与圣女……）时，引擎会多开路线没写的我方连锁窗口，
 //   或把路线里单独问发不发动的诱发并进连锁窗口。打开它时：回应对不上、当前又是连锁窗口，先放行再对；另外同一个发动换了提示形式也算对上（lenientIndices）；
 //   'finish' 放到回合结束时，单独问发不发动的诱发（路线没写的，如起手的卡尔塔西亚在结束阶段）也选不发动。
-//   yesCodes（和 passExtraChains 一起给）：路线在自己的起手上重放时，每个 'yes' 回应问的是哪张卡的发动（playRoute 返回的 yesCodes，[步][回应] → 密码或 null）
+//   yesEffects（和 passExtraChains 一起给）：路线在自己的起手上重放时，每个 'yes' 回应问的是哪张卡的哪个发动（playRoute 返回的 yesEffects，[步][回应] → { code, description } 或 null）
 import { openHandSession } from './duel-session.js';
 
 export function indicesFor(prompt, response) {
@@ -40,10 +40,15 @@ export function indicesFor(prompt, response) {
   throw new Error(`看不懂的回应 ${JSON.stringify(response)}`);
 }
 
-// 同一个发动换了提示形式也算对上（只在 passExtraChains 时用）：路线写的 'yes'（单独问发不发动）这回并进了连锁窗口，选窗口里同一张卡（yesCode）的发动；
+// 同一个发动换了提示形式也算对上（只在 passExtraChains 时用）：路线写的 'yes'（单独问发不发动）这回并进了连锁窗口，选窗口里同一张卡（yesEffect.code）的发动；
+// 窗口里这张卡有不止一个发动时要效果描述号也对上（单独问时引擎常给 0，对不上就算对不上，不猜）；
 // 路线写的 { chain: code }（在连锁窗口里发动）这回单独问发不发动、问的正是这张卡，选「发动」。别的照 indicesFor
-export function lenientIndices(prompt, response, yesCode) {
-  if (response === 'yes' && prompt.kind === 'chain' && yesCode != null) return [prompt.options.findIndex((o) => o.action === 'chain' && o.code === yesCode)];
+export function lenientIndices(prompt, response, yesEffect) {
+  if (response === 'yes' && prompt.kind === 'chain' && yesEffect != null) {
+    const same = prompt.options.map((o, i) => [o, i]).filter(([o]) => o.action === 'chain' && o.code === yesEffect.code);
+    const pick = same.length > 1 ? same.filter(([o]) => o.description === yesEffect.description) : same;
+    return [pick.length === 1 ? pick[0][1] : -1];
+  }
   if (response?.chain !== undefined && prompt.kind === 'yes-no' && prompt.options[0].code === response.chain && (response.desc === undefined || prompt.options[0].description === response.desc)) return [0];
   return indicesFor(prompt, response);
 }
@@ -84,7 +89,7 @@ const MECHANICAL = /^(发动|不发动|选完)$|^(放在 |选第 )/;
 // 用路线自己写的起手开局；seed 是洗牌的种子（不给用 1），路线不该依赖洗牌。
 // boards 是按 startsStep 切的每一步之后的场面；stepBoards 是路线数据里每一项 steps 走完后的场面（条数等于 route.steps，
 // 最后一步回合已结束时取终场），stepActions 是那一步里引擎动作的文字，stepActivated 是那一步里我方发动了效果的卡的密码，stepActivations 是那一步里每次发动 { code, description, zone }（效果描述号、发动时在哪个区），stepNormalSummon 是那一步走完后我方这回合的召唤权用掉了没有，stepEvents 是那一步里引擎发出的卡片移动等消息（session.events 的切片）
-export async function playRoute(engine, deck, route, { seed, passExtraChains = false, yesCodes = [] } = {}) {
+export async function playRoute(engine, deck, route, { seed, passExtraChains = false, yesEffects = [] } = {}) {
   const session = await openHandSession(engine, deck, route.hand, seed);
   try {
     const boards = [];
@@ -95,7 +100,7 @@ export async function playRoute(engine, deck, route, { seed, passExtraChains = f
     const stepActivations = [];
     const stepNormalSummon = [];
     const stepEvents = [];
-    const stepYesCodes = []; // 每步每个回应：'yes' 回答的是哪张卡的发动（单独问发不发动的诱发才有密码），别的是 null
+    const stepYesEffects = []; // 每步每个回应：'yes' 回答的是哪张卡的哪个发动 { code, description }（单独问发不发动的诱发才有），别的是 null
     let extraPasses = 0; // passExtraChains 放行掉的路线没写的连锁窗口数
     let stepTexts = [];
     const startBoard = session.board();
@@ -113,9 +118,9 @@ export async function playRoute(engine, deck, route, { seed, passExtraChains = f
       const activationsBefore = session.activations.length;
       const eventsBefore = session.events.length;
       const yes = [];
-      stepYesCodes.push(yes);
+      stepYesEffects.push(yes);
       for (const [responseIndex, response] of step.do.entries()) {
-        const match = (prompt) => (passExtraChains ? lenientIndices(prompt, response, yesCodes[stepIndex]?.[responseIndex]) : indicesFor(prompt, response));
+        const match = (prompt) => (passExtraChains ? lenientIndices(prompt, response, yesEffects[stepIndex]?.[responseIndex]) : indicesFor(prompt, response));
         const where = `第 ${stepIndex + 1} 步「${step.text}」的回应 ${JSON.stringify(response)}`;
         if (response === 'finish') {
           yes.push(null);
@@ -143,7 +148,7 @@ export async function playRoute(engine, deck, route, { seed, passExtraChains = f
         if (!prompt) throw new Error(`${where}：决斗已经结束`);
         const indices = match(prompt);
         if (indices.some((i) => i < 0)) throw new Error(`${where}：当前提示是 ${prompt.kind}，合法项里没有它 [${describeOptions(prompt)}]`);
-        yes.push(response === 'yes' && prompt.kind === 'yes-no' ? prompt.options[0].code ?? null : null);
+        yes.push(response === 'yes' && prompt.kind === 'yes-no' && prompt.options[0].code !== undefined ? { code: prompt.options[0].code, description: prompt.options[0].description } : null);
         choose(prompt, indices);
       }
       stepBoards.push(session.endBoard ?? session.board());
@@ -154,7 +159,7 @@ export async function playRoute(engine, deck, route, { seed, passExtraChains = f
       stepEvents.push(session.events.slice(eventsBefore));
     });
     if (!session.endBoard) throw new Error('步骤走完了，我方回合还没结束（最后一步应该是 finish）');
-    return { endBoard: session.endBoard, startBoard, boards, steps: labels.map((l) => summarizeLabels(l)), stepBoards, stepActions, stepActivated, stepActivations, stepNormalSummon, stepEvents, yesCodes: stepYesCodes, extraPasses, scriptErrors: [...session.scriptErrors] };
+    return { endBoard: session.endBoard, startBoard, boards, steps: labels.map((l) => summarizeLabels(l)), stepBoards, stepActions, stepActivated, stepActivations, stepNormalSummon, stepEvents, yesEffects: stepYesEffects, extraPasses, scriptErrors: [...session.scriptErrors] };
   } finally {
     session.close();
   }

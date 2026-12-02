@@ -34,9 +34,10 @@ const VERIFIED_SIM = '2026-11-26';
 const VERIFIED_62 = '2026-12-02'; // #62 补的路线和改过的路线
 
 // 「弃一张手牌」「给对方看一只怪兽」这类出处没指定是哪张的步骤用 pickFirst（src/route.js）：按下面的先后取第一张手里有的，路线在别的起手上也走得通。
-// 弃牌的先后：展开里用不上的在前（填充牌、对手回合也帮不上忙的），手坑和之后可能还要用的在后
-const DISCARD_ORDER = [C.sarcophagus, C.maxxC, C.swordsoul, C.fara, C.kitt, C.magnamhut, C.fuwalos, C.dogmatika, C.shroudedAlbion, C.lockBird, C.ash, C.superPoly,
-  C.virtuous, C.retribution, C.red, C.brandedFusion, C.opening, C.nadir, C.quem, C.highSpirits, C.aluber, C.albazOrig, C.mercourier, C.whiteSaint, C.cartesia];
+// 回合一开始「弃一张用不上的手牌」：只挑展开里用不上的（填充牌、手坑、陷阱），能开始或接上展开的卡不在里面，手里只有那些时这一步走不通
+const DISCARD_SPARE = [C.sarcophagus, C.maxxC, C.swordsoul, C.fara, C.kitt, C.magnamhut, C.fuwalos, C.dogmatika, C.shroudedAlbion, C.lockBird, C.ash, C.superPoly, C.virtuous, C.retribution];
+// 结束阶段「弃一张手牌」：这时手里剩下的牌这回合都不会再用，哪张都行，没用的在前，墨丘利耶（终场在手牌也能打断）和圣女排最后
+const DISCARD_ANY = [...DISCARD_SPARE, C.red, C.brandedFusion, C.opening, C.nadir, C.quem, C.highSpirits, C.aluber, C.albazOrig, C.whiteSaint, C.cartesia, C.mercourier];
 // 烙印之气炎给对方看的怪兽：展开里用不上的在前。引擎只列出额外卡组里有同种族融合怪兽的（龙族送灰烬龙等、魔法师族的圣女送赫焉龙、炎工之姬特送吞喰圣痕之龙）
 const HIGH_SPIRITS_REVEAL = [C.dogmatika, C.kitt, C.magnamhut, C.shroudedAlbion, C.fuwalos, C.quem, C.albazOrig, C.whiteSaint, C.cartesia];
 // 同时从额外卡组送去墓地的融合怪兽：只挑这条路线之后用不到的（烙印龙阿尔比昂、神炎龙要留给后面融合）
@@ -316,12 +317,12 @@ export const ROUTES = [
     verified: VERIFIED_62,
     needs: C.highSpirits,
     // 起手：烙印之气炎 + 教导之圣女 艾克利西亚（给对方看的那只；模拟里那一手给对方看的是卡尔塔西亚，龙族、魔法师族、炎工之姬特都行，见 HIGH_SPIRITS_REVEAL）+ FILLER_TWO_CARD。
-    // 和另三条气炎线不同：送去墓地的融合怪兽这条线之后用不到（灰烬龙、吞喰圣痕之龙不再叫库妸㽗、检索），所以给对方看的怪兽不挑种族；卡尔塔西亚在主阶段就特召上场，结束阶段只靠阿尔比昂接开幕。
-    // 模拟那一手另有一张卡尔塔西亚留在手里当开幕的弃牌；这里开幕弃刚回手的白之圣女，卢绯里昂弃手里用不上的一张（DISCARD_ORDER），不依赖那张
+    // 和另三条气炎线不同：送去墓地的融合怪兽这条线只用来满足「这回合有融合怪兽进墓地」（白之圣女结束阶段回手），不用它自己的效果（灰烬龙、吞喰圣痕之龙不再叫库妸㽗、检索），所以给对方看的怪兽不挑；卡尔塔西亚在主阶段就特召上场，结束阶段只靠阿尔比昂接开幕。
+    // 模拟那一手另有一张卡尔塔西亚留在手里当开幕的弃牌；这里开幕弃刚回手的白之圣女，卢绯里昂在结束阶段弃手里剩下的一张（DISCARD_ANY），不依赖那张
     hand: [C.highSpirits, C.dogmatika, ...FILLER_TWO_CARD],
     end: { monsters: [C.mirrorjade, C.sword, C.cartesia], spellTraps: [], hand: 2 },
     steps: [
-      { text: '回合一开始发动烙印之气炎：给对方看手里一只用不上的怪兽（这里是教导之圣女），从额外卡组把同种族的融合怪兽送去墓地，再弃掉给对方看的那只检索白之落胤。送去墓地的那只之后用不到，所以挑哪只都行', do: [chain(C.highSpirits), place, 'pass', pickFirst(HIGH_SPIRITS_REVEAL), pickFirst(HIGH_SPIRITS_SENT), 'yes', pick(C.albaz), 'pass'] },
+      { text: '回合一开始发动烙印之气炎：给对方看手里一只用不上的怪兽（这里是教导之圣女），从额外卡组把和它对得上的融合怪兽送去墓地，再弃掉给对方看的那只检索白之落胤。这条线之后只用到「这回合有融合怪兽进了墓地」（结束阶段白之圣女靠它回手），送的是哪一只都行，所以给对方看的怪兽也不挑', do: [chain(C.highSpirits), place, 'pass', pickFirst(HIGH_SPIRITS_REVEAL), pickFirst(HIGH_SPIRITS_SENT), 'yes', pick(C.albaz), 'pass'] },
       albazSendsAlbionAndSummons,
       albazCallsSaint,
       albazSaintSynchroSword,
@@ -330,7 +331,7 @@ export const ROUTES = [
       endTurn,
       { text: '结束阶段：这回合有融合怪兽进了墓地（气炎送的那只），墓地的白之圣女回到手牌，给下一步开幕当弃牌', do: [chain(C.whiteSaint), 'pass', 'pass'] },
       ...albionOpeningToLubellion,
-      { text: '卢绯里昂的效果：弃一张用不上的手牌（这里是封印的黄金柜），接着融合', do: ['yes', pickFirst(DISCARD_ORDER), 'pass'] },
+      { text: '卢绯里昂的效果：弃一张手牌（这里是封印的黄金柜；已经到结束阶段，手里剩下的牌这回合都用不上了，先弃最没用的），接着融合', do: ['yes', pickFirst(DISCARD_ANY), 'pass'] },
       lubellionFusionToTurnEnd[0],
       finish,
     ],
@@ -342,11 +343,11 @@ export const ROUTES = [
     verified: VERIFIED_62,
     needs: C.opening,
     // 起手：烙印开幕 + FILLER。模拟里那一手开幕弃墨丘利耶、把阿卢绯尔加入手牌后通常召唤，阿卢绯尔检索烙印融合；之后那一手融合击铁龙（要手里的阿尔白斯之落胤），
-    // 这里改走阿卢绯尔线（融合素材都从卡组拿，不挑手牌），终场同阿卢绯尔线。开幕弃的是手里用不上的一张（DISCARD_ORDER）
+    // 这里改走阿卢绯尔线（融合素材都从卡组拿，不挑手牌），终场同阿卢绯尔线。开幕弃的是手里展开用不上的一张（DISCARD_SPARE）
     hand: [C.opening, ...FILLER],
     end: { monsters: [C.granguignol, C.albaz, C.whiteSaint], spellTraps: [C.retribution], hand: 3 },
     steps: [
-      { text: '回合一开始发动烙印开幕：弃一张用不上的手牌（这里是封印的黄金柜），从卡组把阿卢绯尔加入手牌（也能直接守备特召；加入手牌的话，下面每一步和阿卢绯尔初动完全一样，记一条线就够）', do: [chain(C.opening), place, 'pass', pickFirst(DISCARD_ORDER), pick(C.aluber), { option: 0 }, 'pass'] },
+      { text: '回合一开始发动烙印开幕：弃一张用不上的手牌（这里是封印的黄金柜），从卡组把阿卢绯尔加入手牌（也能直接守备特召；加入手牌的话，下面每一步和阿卢绯尔初动完全一样，记一条线就够）', do: [chain(C.opening), place, 'pass', pickFirst(DISCARD_SPARE), pick(C.aluber), { option: 0 }, 'pass'] },
       ...aluberLine.slice(0, 7),
       { text: '发动落胤与圣女：送灰烬龙 落尘劣种去墓地，破坏烙印龙阿尔比昂（墓地的烙印开幕这时也能发动，这条线不用它，选不发动）', do: [chain(C.virtuous), place, { option: 0 }, pick(C.titaniklad), pick(C.albionBranded), 'pass', 'no', 'pass'] },
       ...aluberLine.slice(8),
@@ -358,13 +359,13 @@ export const ROUTES = [
     source: simSource(3544632475),
     verified: VERIFIED_62,
     needs: C.cartesia,
-    // 起手：赫之圣女 卡尔塔西亚 + 阿尔白斯之落胤 + FILLER_TWO_CARD。模拟里那一手（另有炎工之姬特、第二张卡尔塔西亚）也是先通常召唤卡尔塔西亚、用它的效果融合；
+    // 起手：赫之圣女 卡尔塔西亚 + 阿尔白斯之落胤 + FILLER_TWO_CARD。模拟里那一手（另有炎工之姬特、第二张卡尔塔西亚）也是先通常召唤卡尔塔西亚、马上发动它的融合效果；
     // 这里只用这两张：融合出烙印龙阿尔比昂，再用阿尔比昂的效果融合出冰剑龙 镜翠幻种，终场冰剑龙一个打断。阿尔白斯之落胤单独展不开（见起手速查），手里有卡尔塔西亚时走这条
     hand: [C.cartesia, C.albazOrig, ...FILLER_TWO_CARD],
     end: { monsters: [C.mirrorjade], spellTraps: [], hand: 3 },
     steps: [
       { text: '通常召唤赫之圣女 卡尔塔西亚（用掉这回合的召唤权）', do: [{ idle: 'summon', code: C.cartesia }, place, 'pass'] },
-      { text: '卡尔塔西亚召唤成功：用手牌的阿尔白斯之落胤和场上的自己融合召唤烙印龙阿尔比昂。阿尔白斯之落胤自己召唤只能拿对方场上的怪兽当素材，先攻时用不上，要靠卡尔塔西亚把它从手牌拿去融合', do: [chain(C.cartesia), 'pass', pick(C.albionBranded), pick(C.albazOrig), pick(C.cartesia), place, position] },
+      { text: '发动场上卡尔塔西亚的融合效果（主要阶段能用，召唤后的连锁窗口里就能发动）：用手牌的阿尔白斯之落胤和场上的自己融合召唤烙印龙阿尔比昂。阿尔白斯之落胤自己召唤只能拿对方场上的怪兽当素材，先攻时用不上，要靠卡尔塔西亚把它从手牌拿去融合', do: [chain(C.cartesia), 'pass', pick(C.albionBranded), pick(C.albazOrig), pick(C.cartesia), place, position] },
       { text: '烙印龙阿尔比昂①（融合召唤成功时）：除外场上的自己和墓地的阿尔白斯之落胤，融合召唤冰剑龙 镜翠幻种。阿尔比昂留在场上对手回合没有打断，换成冰剑龙就有一个', do: ['yes', 'pass', pick(C.mirrorjade), pick(C.albionBranded), pick(C.albazOrig), place, position, 'pass'] },
       endTurn,
       finish,

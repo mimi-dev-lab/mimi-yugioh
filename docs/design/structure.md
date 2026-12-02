@@ -9,7 +9,7 @@ src/server.js        本地服务（Node 22 内置 http，只监听 127.0.0.1:45
 src/deck.js          卡组：展开张数、`cardOf`（一张卡的展示数据，等级 / 阶级 / 连接数在这里并进去）、检查卡组数据（40/15 张、禁限、每张卡的名字、作用、三件事、打断数和怎么打断）、卡组一览（每张卡带默认作用标签）；纯函数
 src/banlist.js       Master Duel 禁限表（自己维护，现行 11-24 公告的表（12-04 适用），只收和卡组有关的条目）
 src/duel-session.js  决斗会话：包住规则引擎 ocgcore-wasm，一手牌一个会话；开局（卡组、起手、种子）、当前提示和合法选项、提交选择、查场面、存档回滚；纯逻辑，卡库和脚本由调用方注入
-src/route.js         展开路线重放：把一条路线的步骤喂给决斗会话，走到我方回合结束，返回终场和每一步之后的场面，并和路线上写的终场对照
+src/route.js         展开路线重放：把一条路线的步骤喂给决斗会话，走到我方回合结束，返回终场和每一步之后的场面，并和路线上写的终场对照；回应的写法（含 `pickFirst`）和放行模式（`passExtraChains`：放行路线没写的连锁窗口，`lenientIndices` 认同一个发动换了提示形式，靠 `playRoute` 返回的 `yesEffects`）写在文件头
 src/route-view.js    路线的展示数据：把 playRoute 重放出的每一步场面配上卡名、算和上一步的差异、标刚进来的卡、汇总终场和打断数；纯函数，引擎由调用方注入
 src/interrupts.js    终场打断数（效果描述号的编码 `descriptionOf` 和解码 `effectIndexOf` 也只在这里）：按卡组数据里每张卡的打断条件（from / perTurn / needs / pay / ownTurnLock / tags）和终场的 used（自己回合发动过的效果）算一个终场能打断几次、靠哪几张卡；路线终场汇总、起手速查、搜索、随机起手模拟都只调它；纯函数
 src/roles.js         作用标签：检查卡组数据里的 roleTags（词在术语表里、每张卡有默认作用、原因在一条路线内不重复），并算路线每一步中场每张卡此刻的作用（这一步写的 / 沿用 / 默认）、手牌里哪些卡此刻有作用（手坑、终场算进打断数的手牌）；纯函数
@@ -33,7 +33,7 @@ src/decks/branded-tree-text.js  决策树分岔问题的措辞覆盖表（卡的
 src/decks/branded-endgames.js  烙印的目标终场：`{ hands（模拟手数）, list }`，list 是 3 个（路线、积木、关键卡、500 手里的手数 `seen`），挑法写在文件头；经 `BRANDED.endgames` 进来，不改卡表行
 src/decks/branded-lookup.js  烙印的起手速查数据：关键卡 → 路线，缺卡改走哪条（只指向 branded-routes.js 里的路线 id）
 src/search.js        最好场面搜索（离线分析用，#37）：在决斗会话里做有限偏离的深度优先搜索（存档回滚、置换表），按场面值评估终场；上限按节点数；纯逻辑，见「随机起手模拟」
-src/opening-sim.js   随机起手模拟：发牌（mulberry32）、总种子派生每手种子、一手的模拟（搜索 + 已知路线取更好的）、记录重放和对照；纯逻辑，引擎、「现在」由调用方注入
+src/opening-sim.js   随机起手模拟：发牌（mulberry32）、总种子派生每手种子、一手的模拟（搜索 + 已知路线取更好的）、记录重放和对照、`keyCardsIn`（手里的关键卡）、`hasExpansion`（搜出的步骤里有没有发动或召唤）；纯逻辑，引擎、「现在」由调用方注入
 src/opening-report.js  随机起手模拟的报告：JSONL 的行 + 路线覆盖数据 → 统计（含积木覆盖率）→ docs/opening-analysis.md 的文字；纯函数
 src/route-coverage.js  路线覆盖（#60、#62）：500 手里现有每条路线能不能走通（要的起手卡在手里 + 引擎重放，路线没写的连锁窗口放行；照原样的另记）、每条走得通的路线的场面值，覆盖数据 docs/route-coverage.jsonl 的格式、和 JSONL 对齐的检查、`coveredHands`（给决策树的手）、统计（N/500、走不通的手按起手类型排）和报告第一节的文字；引擎由调用方注入
 src/engine-files.js  读引擎数据：cards.cdb（node:sqlite）和卡牌脚本，给会话提供 cardReader、scriptReader、卡名；只读

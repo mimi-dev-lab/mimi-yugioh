@@ -23,22 +23,22 @@ const endOf = async (engine, deck, route, row, options) => {
   } catch { return null; }
 };
 
-// 每条路线在自己的起手上重放时，每个 'yes' 回应问的是哪张卡（放行模式靠它认出并进连锁窗口的同一个诱发）
-export async function canonicalYesCodes(engine, deck) {
+// 每条路线在自己的起手上重放时，每个 'yes' 回应问的是哪张卡的哪个发动（放行模式靠它认出并进连锁窗口的同一个诱发）
+export async function canonicalYesEffects(engine, deck) {
   const out = new Map();
-  for (const route of deck.routes) out.set(route.id, (await playRoute(engine, deck, route)).yesCodes);
+  for (const route of deck.routes) out.set(route.id, (await playRoute(engine, deck, route)).yesEffects);
   return out;
 }
 
-// 一手里走得通的路线 id（按卡组数据里的先后）：{ routes（照原样）, withPass（只有放行后才走得通）, values（这两类每条的场面值） }。yesCodes 不给就现算
-export async function playableRoutes(engine, deck, row, yesCodes) {
-  const codes = yesCodes ?? await canonicalYesCodes(engine, deck);
+// 一手里走得通的路线 id（按卡组数据里的先后）：{ routes（照原样）, withPass（只有放行后才走得通）, values（这两类每条的场面值） }。yesEffects 不给就现算
+export async function playableRoutes(engine, deck, row, yesEffects) {
+  const codes = yesEffects ?? await canonicalYesEffects(engine, deck);
   const routes = []; const withPass = []; const values = {};
   for (const route of deck.routes) {
     if (!row.hand.includes(route.needs)) continue;
     let end = await endOf(engine, deck, route, row, {});
     if (end) routes.push(route.id);
-    else if ((end = await endOf(engine, deck, route, row, { passExtraChains: true, yesCodes: codes.get(route.id) }))) withPass.push(route.id);
+    else if ((end = await endOf(engine, deck, route, row, { passExtraChains: true, yesEffects: codes.get(route.id) }))) withPass.push(route.id);
     if (end) values[route.id] = boardValue(deck, end);
   }
   return { routes, withPass, values };
@@ -46,9 +46,9 @@ export async function playableRoutes(engine, deck, row, yesCodes) {
 
 // JSONL 的每一手 → 覆盖数据的每一行
 export async function coverRows(engine, deck, rows) {
-  const yesCodes = await canonicalYesCodes(engine, deck);
+  const yesEffects = await canonicalYesEffects(engine, deck);
   const out = [];
-  for (const row of rows) out.push({ index: row.index, seed: row.seed, ...(await playableRoutes(engine, deck, row, yesCodes)) });
+  for (const row of rows) out.push({ index: row.index, seed: row.seed, ...(await playableRoutes(engine, deck, row, yesEffects)) });
   return out;
 }
 

@@ -56,10 +56,13 @@ describe('回应的对法：pickFirst、放行模式下同一个发动换了提�
 
   const chainPrompt = { kind: 'chain', options: [{ action: 'chain', code: 7, description: '1' }, { action: 'chain', code: 8, description: '2' }, { action: 'pass' }] };
   const yesNo = { kind: 'yes-no', options: [{ action: 'yes', code: 7, description: '1' }, { action: 'no' }] };
-  test("'yes' 遇到连锁窗口：选窗口里 yesCode 那张卡的发动；没给 yesCode 或窗口里没有它，对不上", () => {
-    assert.deepEqual(lenientIndices(chainPrompt, 'yes', 8), [1]);
+  test("'yes' 遇到连锁窗口：选窗口里 yesEffect 那张卡的发动；没给 yesEffect 或窗口里没有它，对不上；这张卡在窗口里有几个发动时要效果描述号也对上", () => {
+    assert.deepEqual(lenientIndices(chainPrompt, 'yes', { code: 8, description: '0' }), [1]);
     assert.deepEqual(lenientIndices(chainPrompt, 'yes', null), [-1]);
-    assert.deepEqual(lenientIndices(chainPrompt, 'yes', 9), [-1]);
+    assert.deepEqual(lenientIndices(chainPrompt, 'yes', { code: 9, description: '0' }), [-1]);
+    const twice = { kind: 'chain', options: [{ action: 'chain', code: 7, description: '1' }, { action: 'chain', code: 7, description: '2' }, { action: 'pass' }] };
+    assert.deepEqual(lenientIndices(twice, 'yes', { code: 7, description: '2' }), [1]);
+    assert.deepEqual(lenientIndices(twice, 'yes', { code: 7, description: '0' }), [-1]); // 认不出是哪一个，不猜
   });
   test('{ chain } 遇到单独问发不发动、问的正是这张卡（效果号也对得上）：选发动；问的是别的卡，对不上', () => {
     assert.deepEqual(lenientIndices(yesNo, { chain: 7 }), [0]);

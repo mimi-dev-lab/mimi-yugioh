@@ -155,7 +155,7 @@ describe('一手里走得通的路线：要的起手卡在手里，并且引擎�
 
   test('放行只管连锁窗口和提示形式：缺了路线后面要从卡组叫的卡（白之落胤只带 1 张，已在手里，阿卢绯尔线第 9 步灰烬龙叫不到它）放行后也走不通', async () => {
     const hand = [route('aluber').needs, A, ...route('aluber').hand.slice(2)];
-    await assert.rejects(playRoute(engine, BRANDED, { ...route('aluber'), hand }, { seed: 7, passExtraChains: true, yesCodes: (await playRoute(engine, BRANDED, route('aluber'))).yesCodes }), /第 9 步/);
+    await assert.rejects(playRoute(engine, BRANDED, { ...route('aluber'), hand }, { seed: 7, passExtraChains: true, yesEffects: (await playRoute(engine, BRANDED, route('aluber'))).yesEffects }), /第 9 步/);
     const r = await playableRoutes(engine, BRANDED, { hand, seed: 7 });
     assert.ok(![...r.routes, ...r.withPass].includes('aluber'));
   });
