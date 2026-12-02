@@ -1,10 +1,12 @@
 // 随机起手模拟的报告（#37）：把 scripts/opening-sim.js 写的 JSONL（每手一行，格式见 src/opening-sim.js 开头）算成统计，再排成 docs/opening-analysis.md。
-// 纯函数：只看传进来的行和卡组数据，不读时间、不读文件；同样的行得到同样的文字（毫秒只在「总耗时」里出现，它来自行里记的 ms）。
+// 「路线覆盖」一节和「÷能走通的手」的口径来自覆盖数据（docs/route-coverage.jsonl，src/route-coverage.js），调用方和行一起传进来。
+// 纯函数：只看传进来的行、覆盖数据和卡组数据，不读时间、不读文件；同样的行得到同样的文字（毫秒只在「总耗时」里出现，它来自行里记的 ms）。
 import { blockVariants, blocksSeenIn, coverHand, LOOSE, opInBlocks, opsOf, routesUsing } from './blocks.js';
 import { expand } from './deck.js';
 import { keyCardsIn } from './opening-sim.js';
 import { cardOf } from './deck.js';
 import { leavesOf, questionsOf, scoreTree } from './tree.js';
+import { COVERAGE_PATH, coverageLines, coverageStats } from './route-coverage.js';
 import { MAX_BRANCH, MAX_COMBOS, MAX_DISCREPANCY } from './search.js';
 
 export const MIN_LIFT_HANDS = 10; // 「每张卡在手时」只列至少在这么多手里出现过的卡（手数太少，平均不稳）
@@ -55,7 +57,7 @@ function uniqueValue(rows, field) {
 const EXPANDS = ['activate', 'summon', 'special-summon'];
 const hasExpansion = (steps) => steps.some((s) => s.do.some((op) => typeof op === 'object' && (EXPANDS.includes(op.idle) || op.chain !== undefined)));
 
-function analyzeBlocks(rows, deck, { minLiftHands }) {
+function analyzeBlocks(rows, deck, { minLiftHands, playableIndexes }) {
   const variants = blockVariants(deck);
   const inBlocks = opInBlocks(variants);
   const withSteps = rows.filter((r) => hasExpansion(r.steps));
@@ -93,6 +95,7 @@ function analyzeBlocks(rows, deck, { minLiftHands }) {
   return {
     total: rows.length, noExpansion: rows.length - withSteps.length, withExpansion: withSteps.length,
     strict: { covered: covered.length }, loose: { covered: looseResults.length - looseUncovered.length }, neverCovered,
+    playable: { n: playableIndexes.size, strict: covered.filter((x) => playableIndexes.has(x.row.index)).length, loose: looseResults.filter((x) => x.covered && playableIndexes.has(x.row.index)).length },
     blockCount: deck.blocks.list.length, variantCount: variants.length, routeCount: deck.routes.length, usage,
     covered: { n: covered.length, avgInterrupts: mean(covered) },
     uncovered: {
@@ -103,7 +106,8 @@ function analyzeBlocks(rows, deck, { minLiftHands }) {
   };
 }
 
-export function analyze(rows, deck, { minLiftHands = MIN_LIFT_HANDS } = {}) {
+export function analyze(rows, deck, { coverage, minLiftHands = MIN_LIFT_HANDS }) {
+  const routeCoverage = coverageStats(deck, rows, coverage);
   const md = (code) => cardOf(deck, code).md;
   const total = rows.length;
   const handTraps = (row) => row.hand.filter((c) => deck.cards[c]?.role === '手坑').length;
@@ -151,10 +155,10 @@ export function analyze(rows, deck, { minLiftHands = MIN_LIFT_HANDS } = {}) {
     return [{ code, md: md(code), inBricks, inAll, shareBricks, shareAll: inAll / total, ratio: shareBricks / (inAll / total) }];
   }).sort((a, b) => b.ratio - a.ratio || a.code - b.code).slice(0, BRICK_CARDS);
 
-  const blockStats = analyzeBlocks(rows, deck, { minLiftHands });
+  const blockStats = analyzeBlocks(rows, deck, { minLiftHands, playableIndexes: routeCoverage.playableIndexes });
 
   return {
-    total, distribution, brickRate: total ? bricks.length / total : 0, avgInterrupts: mean(rows.map((r) => r.interrupts)), avgHandLeft: mean(rows.map((r) => r.handLeft)),
+    total, routeCoverage, distribution, brickRate: total ? bricks.length / total : 0, avgInterrupts: mean(rows.map((r) => r.interrupts)), avgHandLeft: mean(rows.map((r) => r.handLeft)),
     groups, candidates: { better, uncovered }, lift, blocks: blockStats, tree: deck.tree ? { ...scoreTree(deck.tree, rows), leaves: leavesOf(deck.tree).length, questions: questionsOf(deck.tree).length } : null,
     bricks: { n: bricks.length, withoutKey: bricks.filter((r) => keyOf(r).length === 0).length, noStarter: bricks.filter(noStarter).length, avgHandTraps: mean(bricks.map(handTraps)), overRepresented },
     avgHandTraps: mean(rows.map(handTraps)), noStarterAll: rows.filter(noStarter).length,
@@ -176,8 +180,8 @@ export const MD_PATH = 'docs/opening-analysis.md';
 // 报告里附完整步骤的新路线候选：搜索比已知路线好的在前，其次是已知路线都走不通的，取前 CANDIDATE_DETAIL 手
 export const candidateDetails = ({ candidates }) => [...candidates.better, ...candidates.uncovered].slice(0, CANDIDATE_DETAIL);
 
-export function buildReport(rows, deck, { minLiftHands = MIN_LIFT_HANDS, priorVersions = PRIOR_VERSIONS } = {}) {
-  const s = analyze(rows, deck, { minLiftHands });
+export function buildReport(rows, deck, { coverage, minLiftHands = MIN_LIFT_HANDS, priorVersions = PRIOR_VERSIONS }) {
+  const s = analyze(rows, deck, { coverage, minLiftHands });
   const md = (code) => cardOf(deck, code).md;
   const out = [];
   const line = (text = '') => out.push(text);
@@ -185,7 +189,11 @@ export function buildReport(rows, deck, { minLiftHands = MIN_LIFT_HANDS, priorVe
 
   line(`# 烙印随机起手模拟（${s.total} 手）`);
   line();
-  line('规格 #27 的离线分析（票 #37）。本文件由 `scripts/opening-report.js` 从 `docs/opening-analysis.jsonl` 生成，数字全部能由那份 JSONL 重算，不要手改。');
+  line('规格 #27 的离线分析（票 #37）。本文件由 `scripts/opening-report.js` 从 `docs/opening-analysis.jsonl` 和 `docs/route-coverage.jsonl` 生成，数字全部能由这两份重算，不要手改。');
+  line();
+  line('## 路线覆盖');
+  line();
+  for (const text of coverageLines(deck, s.routeCoverage)) line(text);
   line();
   line('## 怎么跑的');
   line();
@@ -285,11 +293,12 @@ export function buildReport(rows, deck, { minLiftHands = MIN_LIFT_HANDS, priorVe
   line('- 一手的最好展开 = 上面每手 `steps` 里的引擎操作序列（每步的 `do` 接起来；`finish` 不算：搜索走到回合结束就停，不写它）。积木的写法取现在的路线数据，不是跑模拟时的那几条。');
   line('- 严格口径（下面的主数字）：整个操作序列能切成若干段、首尾相接，每段和某块积木的某个写法一字不差，包括选了哪张卡、放哪一格、什么表示形式；卡号相同、选的卡不同的写法算不同，拼不出。开头的 pass（回合一开始，手牌里的软绵雀精、增殖的Z 这类手坑的连锁窗口选不发动）和结尾的 pass（放行连锁窗口，等于 `finish`）不算。');
   line('- 放宽口径（另算一个数）：不看放哪一格、表示形式和 pass，选了哪些卡只看选了几张、选第几项也不看；发动、召唤、连锁发动哪张卡、是 / 否仍要对上。');
-  line('- 只有盖放和结束回合的手（最好展开里没有发动、召唤、特殊召唤和连锁发动）没东西可展开，不算在分母里。');
+  line('- 三个分母：全部手；能走通的手（至少一条现有路线走得通，见「路线覆盖」）；有展开的手（去掉最好展开里没有发动、召唤、特殊召唤和连锁发动、只有盖放和结束回合的手，它们没东西可拼）。下面的结论按有展开的手说。');
   line();
   line(`- ${b.noExpansion} 手最好展开只有盖放和结束回合（没有展开可拼）。`);
-  line(`- 其余 ${b.withExpansion} 手有展开：严格口径下积木拼得出 ${b.strict.covered} 手（${pct(b.strict.covered, b.withExpansion)}）；放宽口径下 ${b.loose.covered} 手（${pct(b.loose.covered, b.withExpansion)}）。`);
-  line(`- 按全部 ${b.total} 手算：严格口径 ${b.strict.covered} 手（${pct(b.strict.covered, b.total)}），放宽口径 ${b.loose.covered} 手（${pct(b.loose.covered, b.total)}）（分母多算了上面没有展开的 ${b.noExpansion} 手，它们本来也不需要积木）。`);
+  line(`- **÷${b.total}**（全部手）：严格口径 ${b.strict.covered} 手（${pct(b.strict.covered, b.total)}），放宽口径 ${b.loose.covered} 手（${pct(b.loose.covered, b.total)}）。`);
+  line(`- **÷能走通的 ${b.playable.n} 手**（至少一条现有路线走得通，见「路线覆盖」）：其中严格口径拼得出 ${b.playable.strict} 手（${pct(b.playable.strict, b.playable.n)}），放宽口径 ${b.playable.loose} 手（${pct(b.playable.loose, b.playable.n)}）。`);
+  line(`- 按有展开的 ${b.withExpansion} 手算：严格口径 ${b.strict.covered} 手（${pct(b.strict.covered, b.withExpansion)}），放宽口径 ${b.loose.covered} 手（${pct(b.loose.covered, b.withExpansion)}）。`);
   line();
   const u = b.uncovered;
   const onlyLoose = b.loose.covered - b.strict.covered;
@@ -336,12 +345,12 @@ export function buildReport(rows, deck, { minLiftHands = MIN_LIFT_HANDS, priorVe
     line();
     line('- 「能走通的路线」：这手的 `routeValues` 里值不是 null 的路线（把路线的操作原样喂给这手的牌，引擎都接得住）。「最好路线」：能走通的路线里场面值最高的，并列的都算。');
     line('- 一手按树从根问到叶子（问题只看这手起手 5 张里有没有某张卡），走到的叶子路线在最好路线里就算导向正确。');
-    line('- 一条路线都走不通的手没有最好路线，不算导向正确，也不从分母里拿掉（分母永远是全部手数）。');
+    line('- 一条路线都走不通的手没有最好路线，不算导向正确。两个分母：全部手（走不通的手留在分母里），和能走通的手（只看至少一条路线走得通的手）。');
     line('- 更严的数：树指的路线走出的场面值等于这手的最好场面值（搜索和路线里更高的那个，即 `value`），路线比搜索差的手不算。');
     line('- 树是用这同一批手生成的（贪心，生成规则见 `src/tree.js`），所以下面是在样本内的数，不是对新手的预测。');
     line();
-    line(`- **正确导向 ${t.correct} / ${t.total} 手**（${pct(t.correct, t.total)}）。`);
-    line(`- 其中有路线能走通的 ${t.withRoute} 手里正确 ${t.correct} 手（${pct(t.correct, t.withRoute)}）；没有路线能走通的 ${t.noRoute} 手（${pct(t.noRoute, t.total)}）树无从对错，全部不算。`);
+    line(`- ÷${t.total}：**正确导向 ${t.correct} / ${t.total} 手**（${pct(t.correct, t.total)}）。`);
+    line(`- **÷能走通的 ${t.withRoute} 手**：正确 ${t.correct} 手（${pct(t.correct, t.withRoute)}）；没有路线能走通的 ${t.noRoute} 手（${pct(t.noRoute, t.total)}）树无从对错，全部不算（见「路线覆盖」）。`);
     line(`- 更严的口径（路线走出的场面值等于最好场面值）：${t.strict} / ${t.total} 手（${pct(t.strict, t.total)}）。`);
     line(`- 对照：不问任何问题、永远指同一条路线，最好的一条是「${routeName(t.single.route)}」，${t.single.correct} / ${t.total} 手。`);
     line();
@@ -363,7 +372,8 @@ export function buildReport(rows, deck, { minLiftHands = MIN_LIFT_HANDS, priorVe
   line();
   line('```');
   line(`node scripts/opening-sim.js --count ${s.total} --seed ${s.masterSeed} --max-nodes ${s.maxNodes} --out ${JSONL_PATH}   # 重跑模拟（已有的行会跳过，续跑）`);
-  line(`node scripts/opening-report.js ${JSONL_PATH} --out ${MD_PATH}   # 从 JSONL 重新生成本文件`);
+  line(`node scripts/route-coverage.js   # 现有路线逐手重放，重写 ${COVERAGE_PATH} 和本文件（改了路线之后跑）`);
+  line(`node scripts/opening-report.js ${JSONL_PATH} --out ${MD_PATH}   # 从 JSONL 和 ${COVERAGE_PATH} 重新生成本文件`);
   line(`node scripts/opening-replay.js --seed ${(detail[0] ?? rows[0])?.seed ?? 0}   # 重放某一手搜出的路线，打出终场和打断数并和 JSONL 里的记录对照`);
   line('```');
   line();
