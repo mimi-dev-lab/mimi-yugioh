@@ -30,7 +30,7 @@ $P up --images ~/.cache/mimi-yugioh/real-images   # 用真卡图（先 node scri
 $P shot <名字> [--design | --mobile] [--tab 卡组一览|展开路线|起手速查|展开地图] [--station 站id [--stop 路线id]] [--expand 终场id:积木id] [--tree 是,否,…|整棵树] [--select 卡名] [--route ID或名字 | --jump ID] [--step N|起手|last] [--keys] [--compare PNG]
 ```
 
-从侧栏点「游戏王」（默认是「卡组一览」），可选地：`--tab` 切页签，`--select` 在卡组一览里按卡名点一张卡（等说明区出这张卡）；`--jump ID`（要和 `--tab 起手速查` 一起用）点速查里指向这条路线的第一个按钮，页面应当跳到「展开路线」页签里那条路线的播放页（起手，第 0 步）；`--route` 打开「展开路线」并点列表里的那条（按 id，如 `white-albaz` / `branded-fusion`，或名字的一部分），播放页默认停在「起手」（第 0 步）；`--step N|起手|last`（要和 `--route` 或 `--jump` 一起用）从起手起一步步点「下一步」走到第 N 步（0 或「起手」不动）或最后一步（终场汇总），`--keys` 改按右方向键。手机宽加 `--route` 时整页截长图。视口默认是 1600 宽的桌面、按内容拉高；`--design` 是设计稿的 1280×860 并收起侧栏；`--mobile` 是手机（390×844，按手机模拟）并收起侧栏。网页工作区自己的「Update ready」提示框会被关掉，不盖住页面。`--hover-anim` / `--tap-anim 卡名` 悬停 / 点路线动画里的一张卡（动画框报位置，真鼠标点过去）；`--click-step N|起手` 点步号条；`--play-all` 点「连播」等到终场（用时写进 `.json` 的 `playedMs`）；`--stage-at K:比例` 把动画停在第 K 步的这个比例处（中间帧）；`--net-file 文件` 把这个标签页和动画框发的每个请求写进文件（`.json` 的 `cdp.foreign` 是非本地的）。`--compare` 另写 `<名字>-compare.png`：设计稿在左、这张在右。写进证据目录 `<名字>.png`、`.txt`（页面文字）、`.json`（这个页签发的请求、不同源的请求、有没有横向滚动条 `overflowX`）。
+从侧栏点「游戏王」（默认是「卡组一览」），可选地：`--tab` 切页签，`--select` 在卡组一览里按卡名点一张卡（等说明区出这张卡）；`--jump ID`（要和 `--tab 起手速查` 一起用）点速查里指向这条路线的第一个按钮，页面应当跳到「展开路线」页签里那条路线的播放页（起手，第 0 步）；`--route` 打开「展开路线」并点列表里的那条（按 id，如 `white-albaz` / `branded-fusion`，或名字的一部分），播放页默认停在「起手」（第 0 步）；`--step N|起手|last`（要和 `--route` 或 `--jump` 一起用）从起手起一步步点「下一步」走到第 N 步（0 或「起手」不动）或最后一步（终场汇总），`--keys` 改按右方向键。手机宽加 `--route` 时整页截长图。视口默认是 1600 宽的桌面、按内容拉高；`--design` 是设计稿的 1280×860 并收起侧栏；`--mobile` 是手机（390×844，按手机模拟）并收起侧栏。网页工作区自己的「Update ready」提示框会被关掉，不盖住页面。`--hover-anim` / `--tap-anim 卡名` 悬停 / 点路线动画里的一张卡（动画框报位置，真鼠标点过去）；`--click-step N|起手` 点步号条；`--play-all` 点「连播」等到终场（用时写进 `.json` 的 `playedMs`）；`--stage-at K:比例` 把动画停在第 K 步的这个比例处（中间帧）；`--net-file 文件` 把这个标签页和动画框发的每个请求写进文件（`.json` 的 `cdp.foreign` 是非本地的）。`--compare` 另写 `<名字>-compare.png`：设计稿在左、这张在右。写进证据目录 `<名字>.png`、`.txt`（页面文字）、`.json`（这个页签发的请求、不同源的请求、有没有横向滚动条 `overflowX`、截图时的提交号 `commit`）。
 
 很多张一起截用 `batch`（`./ci` 的冒烟就是这样）：
 
@@ -51,7 +51,8 @@ $P batch shots.txt [--jobs N]   # N 默认 3；./ci 的冒烟用 6
 - 桌面宽和手机宽各截一张（`--mobile`），`.json` 的 `overflowX` 要是 false。
 - 页面上出现 `NaN`、`undefined`、`Infinity`，或 `shot` 退出 1，就是失败。页面上出现百分比、「还差」、估值或旧功能（打牌、评分、记卡、进步曲线）的字样也是失败（冒烟查）。
 - **改界面的票**附截图，和 `~/work/.preview/yugioh/design-r3/` 里对应的 PNG 并排（`--design --compare`）。
-- 要给用户看：把截图拷到 `~/work/.preview/<slug>/`，汇报里写那份的绝对路径。`scripts/plugin-smoke.sh` 带 `YUGIOH_SMOKE_KEEP=<目录>` 跑时，过了会把截图都拷过去（编的单色卡图）。
+- **开 PR 前查截图是不是这一版截的**：`$P fresh <截图目录>`（证据目录或 `~/work/.preview/<slug>/` 里的那份）。`shot` / `batch` 把截图时的 `git rev-parse HEAD` 写进每张的 `.json`（`commit`）；有一张不是当前 HEAD 截的（之后又提交过、没有提交号、没有 `.json`）就列出来、退出 1，那几张重截。所以截图之前先提交，拷截图时连 `.json` 一起拷。
+- 要给用户看：把截图拷到 `~/work/.preview/<slug>/`（连同 `.json`），汇报里写那份的绝对路径。`scripts/plugin-smoke.sh` 带 `YUGIOH_SMOKE_KEEP=<目录>` 跑时，过了会把截图都拷过去（编的单色卡图）。
 
 ## Cleanup
 
