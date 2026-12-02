@@ -5,7 +5,7 @@
 # 卡片弹窗：桌面悬停卡组一览、路线场面、终场汇总、起手速查的卡，手机点一下，弹窗整块在窗口里、关得掉。
 # 每次的网络记录里不能有不同源的请求。照验证技能（.claude/skills/verify-yugioh）的 plugin-verify。
 # 不碰线上：端口、数据目录都是这次临时的，卡图是编的单色小图，不连 NAS；证据放临时目录，过了就删，没过留着并打出路径。
-# YUGIOH_SMOKE_KEEP=<目录>：过了也把截图拷到那个目录。
+# YUGIOH_SMOKE_KEEP=<目录>：过了也把截图拷到那个目录（连同每张的 .json，里面有截图时的提交号，plugin-verify fresh 查它）。
 root=$(cd "$(dirname "$0")/.." && pwd) || exit 1
 cd "$root" || exit 1
 if [ "${CI_SKIP_PLUGIN_SMOKE:-}" = 1 ]; then echo "ci: skip plugin-smoke"; exit 0; fi
@@ -16,7 +16,7 @@ status=1
 cleanup() {
   "$V" down >/dev/null 2>&1
   if [ "$status" = 0 ] && [ -n "${YUGIOH_SMOKE_KEEP:-}" ]; then
-    mkdir -p "$YUGIOH_SMOKE_KEEP" && find "$YV_EVIDENCE" -name '*.png' -exec cp {} "$YUGIOH_SMOKE_KEEP"/ \;
+    mkdir -p "$YUGIOH_SMOKE_KEEP" && find "$YV_EVIDENCE" \( -name '*.png' -o -name '*.json' \) -exec cp {} "$YUGIOH_SMOKE_KEEP"/ \;
   fi
   [ "$status" = 0 ] && rm -rf "$YV_EVIDENCE" || echo "证据留在 $YV_EVIDENCE" >&2
 }
