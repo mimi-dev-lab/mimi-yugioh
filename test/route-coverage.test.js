@@ -23,7 +23,7 @@ const row = (index, hand, playable = []) => ({
   routeValues: Object.fromEntries(BRANDED.routes.map((r) => [r.id, playable.includes(r.id) ? 20 : null])),
   capped: false, nodes: 10, maxNodes: 40, ms: 1, searchReplayOk: true, steps: [{ text: '结束回合', do: ['end-turn'] }],
 });
-const cover = (r, routes) => ({ index: r.index, seed: r.seed, routes });
+const cover = (r, routes, withPass = []) => ({ index: r.index, seed: r.seed, routes, withPass });
 
 describe('统计：走得通的手、走不通的手按起手类型排', () => {
   const rows = [
@@ -37,12 +37,12 @@ describe('统计：走得通的手、走不通的手按起手类型排', () => {
     row(7, [B, ASH, G, FARA, LOCK]),
   ];
   const coverage = rows.map((r) => cover(r, r.index === 0 ? ['white-albaz'] : []));
-  const s = coverageStats(BRANDED, rows, coverage);
+  const s = coverageStats(rows, BRANDED, coverage);
 
   test('走得通 1 手、走不通 7 手；头一行写成「1/8 手至少有一条路线走得通」', () => {
     assert.equal(s.total, 8);
     assert.equal(s.playable, 1);
-    assert.equal(s.stuck, 7);
+    assert.equal(s.unplayable, 7);
     assert.deepEqual([...s.playableIndexes], [0]);
     assert.equal(headline(s), '1/8 手至少有一条路线走得通');
   });
@@ -63,7 +63,7 @@ describe('统计：走得通的手、走不通的手按起手类型排', () => {
       if (pick.length <= 5) subsets.push([...pick, ...BRICK].slice(0, 5));
     }
     const many = subsets.map((hand, i) => row(i, hand));
-    const t = coverageStats(BRANDED, many, many.map((r) => cover(r, [])));
+    const t = coverageStats(many, BRANDED, many.map((r) => cover(r, [])));
     assert.equal(t.typeKinds, 12);
     assert.equal(t.topTypes.length, TOP_TYPES);
   });
@@ -73,16 +73,27 @@ describe('统计：走得通的手、走不通的手按起手类型排', () => {
     assert.equal(s.perRoute.reduce((n, r) => n + r.hands, 0), 1);
     assert.equal(s.unlikeRecorded, 0);
     const changed = coverage.map((c) => (c.index === 1 ? { ...c, routes: ['white-saint'] } : c));
-    assert.equal(coverageStats(BRANDED, rows, changed).unlikeRecorded, 1);
-    assert.match(coverageLines(BRANDED, coverageStats(BRANDED, rows, changed)).join('\n'), /有 1 手走得通的路线和跑模拟时记录的/);
+    assert.equal(coverageStats(rows, BRANDED, changed).unlikeRecorded, 1);
+    assert.match(coverageLines(BRANDED, coverageStats(rows, BRANDED, changed)).join('\n'), /有 1 手走得通的路线和跑模拟时记录的/);
     assert.match(coverageLines(BRANDED, s).join('\n'), /逐手一致/);
   });
 
+  test('放行连锁窗口后才走得通（withPass）：单独计数，不进「走得通」；起手类型、每条路线各记一列；写进第一节', () => {
+    const lenient = coverage.map((c) => (c.index === 1 ? { ...c, withPass: ['white-saint'] } : c));
+    const t = coverageStats(rows, BRANDED, lenient);
+    assert.equal(t.playable, 1);
+    assert.equal(t.onlyWithPass, 1);
+    assert.deepEqual(t.topTypes.map((x) => x.withPass), [0, 1, 0, 0, 0]);
+    assert.equal(t.perRoute.find((r) => r.id === 'white-saint').withPass, 1);
+    assert.match(coverageLines(BRANDED, t).join('\n'), /走不通的手里有 1 手[^\n]*算上它们是 2\/8 手/);
+    assert.throws(() => coverageStats(rows, BRANDED, coverage.map((c) => (c.index === 0 ? { ...c, withPass: ['gone'] } : c))), /路线 gone 不在卡组数据里/);
+  });
+
   test('覆盖数据和 JSONL 对不上：手数不同、种子不同、少一手、路线不在卡组数据里，都抛错并提示重跑', () => {
-    assert.throws(() => coverageStats(BRANDED, rows, coverage.slice(1)), /7 手[\s\S]*8 手[\s\S]*route-coverage\.js/);
-    assert.throws(() => coverageStats(BRANDED, rows, coverage.map((c) => (c.index === 3 ? { ...c, seed: 1 } : c))), /第 3 手的种子 1/);
-    assert.throws(() => coverageStats(BRANDED, rows, coverage.map((c) => (c.index === 3 ? { ...c, index: 99 } : c))), /第 3 手不在/);
-    assert.throws(() => coverageStats(BRANDED, rows, coverage.map((c) => (c.index === 0 ? { ...c, routes: ['gone'] } : c))), /路线 gone 不在卡组数据里/);
+    assert.throws(() => coverageStats(rows, BRANDED, coverage.slice(1)), /7 手[\s\S]*8 手[\s\S]*route-coverage\.js/);
+    assert.throws(() => coverageStats(rows, BRANDED, coverage.map((c) => (c.index === 3 ? { ...c, seed: 1 } : c))), /第 3 手的种子 1/);
+    assert.throws(() => coverageStats(rows, BRANDED, coverage.map((c) => (c.index === 3 ? { ...c, index: 99 } : c))), /第 3 手不在/);
+    assert.throws(() => coverageStats(rows, BRANDED, coverage.map((c) => (c.index === 0 ? { ...c, routes: ['gone'] } : c))), /路线 gone 不在卡组数据里/);
   });
 });
 
@@ -90,19 +101,24 @@ describe('一手里走得通的路线：要的起手卡在手里，并且引擎�
   let engine;
   before(async () => { engine = await openTestEngine(); });
 
-  test('白之圣女线自己的起手：白之圣女线走得通；同一手不缺卡也走不通的路线不算', async () => {
-    const ids = await playableRoutes(engine, BRANDED, { hand: route('white-saint').hand, seed: 7 });
-    assert.ok(ids.includes('white-saint'), ids.join());
-    assert.ok(!ids.includes('white-albaz'), '手里没有白之落胤');
+  test('白之圣女线自己的起手：白之圣女线照原样走得通；缺要的起手卡的路线两种都不算', async () => {
+    const { routes, withPass } = await playableRoutes(engine, BRANDED, { hand: route('white-saint').hand, seed: 7 });
+    assert.ok(routes.includes('white-saint'), routes.join());
+    assert.ok(![...routes, ...withPass].includes('white-albaz'), '手里没有白之落胤');
   });
 
   test('全是手坑：一条都走不通', async () => {
-    assert.deepEqual(await playableRoutes(engine, BRANDED, { hand: BRICK, seed: 7 }), []);
+    assert.deepEqual(await playableRoutes(engine, BRANDED, { hand: BRICK, seed: 7 }), { routes: [], withPass: [] });
   });
 
-  test('有要的起手卡、步骤却接不上（阿卢绯尔线要的别的卡不在手里）：不算走得通', async () => {
-    const aluber = route('aluber');
-    assert.ok(!(await playableRoutes(engine, BRANDED, { hand: [aluber.needs, ...BRICK.slice(1)], seed: 7 })).includes('aluber'));
+  test('白之圣女线的起手换进一张增殖的Z：回合开始多一个路线没写的连锁窗口，照原样走不通，放行掉才走得通（记在 withPass）', async () => {
+    const hand = [...route('white-saint').hand.slice(0, 4), G];
+    assert.deepEqual(await playableRoutes(engine, BRANDED, { hand, seed: 7 }), { routes: [], withPass: ['white-saint'] });
+  });
+
+  test('放行只管连锁窗口：缺了路线后面要的卡（阿卢绯尔线的超融合换成手坑）放行后也走不通', async () => {
+    const hand = [route('aluber').needs, ASH, G, FARA, LOCK];
+    assert.deepEqual(await playableRoutes(engine, BRANDED, { hand, seed: 7 }), { routes: [], withPass: [] });
   });
 });
 
@@ -120,6 +136,7 @@ describe('scripts/route-coverage.js', () => {
     assert.match(r.stdout, /\*\*2\/3 手至少有一条路线走得通\*\*/);
     const coverage = parseJsonl(readFileSync(out, 'utf8'));
     assert.deepEqual(coverage.map((c) => c.routes.length > 0), [true, false, true]);
+    assert.deepEqual(coverage[1].withPass, []);
     assert.ok(coverage[0].routes.includes('white-saint') && coverage[2].routes.includes('nadir-servant'));
     const report = readFileSync(md, 'utf8');
     const first = report.split('\n## ')[1];

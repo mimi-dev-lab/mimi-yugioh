@@ -24,5 +24,5 @@ const out = values.out ?? COVERAGE_PATH;
 const report = values.report ?? MD_PATH;
 writeFileSync(out, coverageText(coverage));
 writeFileSync(report, buildReport(rows, BRANDED, { coverage }));
-console.log(coverageLines(BRANDED, coverageStats(BRANDED, rows, coverage)).join('\n'));
+console.log(coverageLines(BRANDED, coverageStats(rows, BRANDED, coverage)).join('\n'));
 console.log(`\n逐手结果写到 ${out}，报告写到 ${report}`);

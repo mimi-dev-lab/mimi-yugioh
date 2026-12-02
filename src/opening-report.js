@@ -107,7 +107,7 @@ function analyzeBlocks(rows, deck, { minLiftHands, playableIndexes }) {
 }
 
 export function analyze(rows, deck, { coverage, minLiftHands = MIN_LIFT_HANDS }) {
-  const routeCoverage = coverageStats(deck, rows, coverage);
+  const routeCoverage = coverageStats(rows, deck, coverage);
   const md = (code) => cardOf(deck, code).md;
   const total = rows.length;
   const handTraps = (row) => row.hand.filter((c) => deck.cards[c]?.role === '手坑').length;
@@ -159,7 +159,7 @@ export function analyze(rows, deck, { coverage, minLiftHands = MIN_LIFT_HANDS })
 
   return {
     total, routeCoverage, distribution, brickRate: total ? bricks.length / total : 0, avgInterrupts: mean(rows.map((r) => r.interrupts)), avgHandLeft: mean(rows.map((r) => r.handLeft)),
-    groups, candidates: { better, uncovered }, lift, blocks: blockStats, tree: deck.tree ? { ...scoreTree(deck.tree, rows), leaves: leavesOf(deck.tree).length, questions: questionsOf(deck.tree).length } : null,
+    groups, candidates: { better, uncovered }, lift, blocks: blockStats, tree: deck.tree ? { ...scoreTree(deck.tree, rows), playable: { n: routeCoverage.playable, correct: scoreTree(deck.tree, rows.filter((r) => routeCoverage.playableIndexes.has(r.index))).correct }, leaves: leavesOf(deck.tree).length, questions: questionsOf(deck.tree).length } : null,
     bricks: { n: bricks.length, withoutKey: bricks.filter((r) => keyOf(r).length === 0).length, noStarter: bricks.filter(noStarter).length, avgHandTraps: mean(bricks.map(handTraps)), overRepresented },
     avgHandTraps: mean(rows.map(handTraps)), noStarterAll: rows.filter(noStarter).length,
     masterSeed: uniqueValue(rows, 'masterSeed'), maxNodes: uniqueValue(rows, 'maxNodes'), cappedCount: rows.filter((r) => r.capped).length, replayBad: rows.filter((r) => r.searchReplayOk === false).length,
@@ -350,7 +350,7 @@ export function buildReport(rows, deck, { coverage, minLiftHands = MIN_LIFT_HAND
     line('- 树是用这同一批手生成的（贪心，生成规则见 `src/tree.js`），所以下面是在样本内的数，不是对新手的预测。');
     line();
     line(`- ÷${t.total}：**正确导向 ${t.correct} / ${t.total} 手**（${pct(t.correct, t.total)}）。`);
-    line(`- **÷能走通的 ${t.withRoute} 手**：正确 ${t.correct} 手（${pct(t.correct, t.withRoute)}）；没有路线能走通的 ${t.noRoute} 手（${pct(t.noRoute, t.total)}）树无从对错，全部不算（见「路线覆盖」）。`);
+    line(`- **÷能走通的 ${t.playable.n} 手**（见「路线覆盖」）：正确 ${t.playable.correct} 手（${pct(t.playable.correct, t.playable.n)}）；其余 ${t.total - t.playable.n} 手（${pct(t.total - t.playable.n, t.total)}）没有路线走得通，树无从对错。`);
     line(`- 更严的口径（路线走出的场面值等于最好场面值）：${t.strict} / ${t.total} 手（${pct(t.strict, t.total)}）。`);
     line(`- 对照：不问任何问题、永远指同一条路线，最好的一条是「${routeName(t.single.route)}」，${t.single.correct} / ${t.total} 手。`);
     line();

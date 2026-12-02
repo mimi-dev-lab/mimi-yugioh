@@ -175,7 +175,7 @@ ci                   合并前的统一检查（land 跑它），检查项在 ch
 
 不进服务、不进页面。`scripts/opening-sim.js` 对随机起手搜最大化的展开，结果存成 `docs/opening-analysis.jsonl`，`scripts/opening-report.js` 由它生成 `docs/opening-analysis.md`。
 
-- **路线覆盖**（#60，报告第一节）：`scripts/route-coverage.js` 不重跑搜索，拿 JSONL 每手的起手和种子，把现在卡组数据里的每条路线照原样重放（要的起手卡 `needs` 在手里，`playRoute` 走到回合结束不抛错算走得通），逐手结果写 `docs/route-coverage.jsonl`（一行一手 `{ index, seed, routes }`），再重新生成报告。报告读这份数据写「N/500 手至少有一条路线走得通」、每条路线走得通的手数、走不通的手按起手类型（手里有的起手速查关键卡的组合）前 10 名；积木覆盖率和决策树导向各给「÷全部手」和「÷能走通的手」。覆盖数据和 JSONL 的手（index、种子）对不上、或含卡组数据里没有的路线，报告报错，提示重跑；和 JSONL 记录的 `routeValues` 不一致的手数写在第一节（路线数据在跑模拟之后改过）。`test/route-coverage.test.js` 核对提交的覆盖数据等于用现在的路线数据重放的，所以改了路线要跑一次 `node scripts/route-coverage.js`。重跑模拟（分片）之后：先 `route-coverage.js 各分片`，再 `opening-report.js 各分片 --merge`。
+- **路线覆盖**（#60，报告第一节）：`scripts/route-coverage.js` 不重跑搜索，拿 JSONL 每手的起手和种子，把现在卡组数据里的每条路线照原样重放（要的起手卡 `needs` 在手里，`playRoute` 走到回合结束不抛错算走得通），逐手结果写 `docs/route-coverage.jsonl`（一行一手 `{ index, seed, routes, withPass }`；`withPass` 是照原样走不通、但把路线没写的我方连锁窗口放行掉（`playRoute` 的 `passExtraChains`；起手里有路线以外的手坑如增殖的Z 时引擎会多开这种窗口）就走得通的路线，只在第一节另列一个数，别处都按照原样），再重新生成报告。报告读这份数据写「N/500 手至少有一条路线走得通」、每条路线走得通的手数、走不通的手按起手类型（手里有的起手速查关键卡的组合）前 10 名；积木覆盖率和决策树导向各给「÷全部手」和「÷能走通的手」。覆盖数据和 JSONL 的手（index、种子）对不上、或含卡组数据里没有的路线，报告报错，提示重跑；和 JSONL 记录的 `routeValues` 不一致的手数写在第一节（路线数据在跑模拟之后改过）。`test/route-coverage.test.js` 核对提交的覆盖数据等于用现在的路线数据重放的，所以改了路线要跑一次 `node scripts/route-coverage.js`。重跑模拟（分片）之后：先 `route-coverage.js 各分片`，再 `opening-report.js 各分片 --merge`。
 
 - **发牌**：总种子（默认 `DEFAULT_SEED`）按 mulberry32 派生每手的种子，所以 `--count` 少的是多的前缀。每手：主卡组 40 张按这手的种子洗牌取前 5 张当先攻起手；引擎里剩下的牌由 `openHandSession` 用同一个种子洗（和路线重放同一个入口）。
 - **场面值** = 10 × 终场的打断数 + 1 × 剩余手牌数（`src/search.js` 的 `boardValue`；打断数由 `src/interrupts.js` 按卡组数据里的条件算，和路线终场汇总同一个函数）。
