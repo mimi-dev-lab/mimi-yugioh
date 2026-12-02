@@ -6,7 +6,7 @@ import { TREE } from '../src/decks/branded-tree.js';
 import { checkDeck } from '../src/deck.js';
 import { parseJsonl } from '../src/opening-report.js';
 import { coveredHands } from '../src/route-coverage.js';
-import { bestRoutes, buildTree, checkTree, leavesOf, questionsOf, scoreTree, treeFileText, treeView, walkTree } from '../src/tree.js';
+import { bestRoutes, buildTree, checkTree, checkTreeLeaves, leaflessRoutes, leavesOf, questionsOf, scoreTree, treeFileText, treeView, walkTree } from '../src/tree.js';
 
 const rows = parseJsonl(readFileSync(new URL('../docs/opening-analysis.jsonl', import.meta.url), 'utf8'));
 const coverage = parseJsonl(readFileSync(new URL('../docs/route-coverage.jsonl', import.meta.url), 'utf8'));
@@ -14,11 +14,12 @@ const hands = coveredHands(rows, BRANDED, coverage);
 const clone = () => structuredClone(BRANDED);
 
 describe('决策树数据（#52）', () => {
-  test('叶子都指向存在的路线；每条路线至少有一个叶子', () => {
+  test('叶子都指向存在的路线；当过至少一手最好路线的路线都有叶子，没有叶子的路线在 500 手里一手都不是最好路线', () => {
     const ids = new Set(BRANDED.routes.map((r) => r.id));
     const leaves = leavesOf(BRANDED.tree);
     for (const l of leaves) assert.ok(ids.has(l.route), `叶子指向 ${l.route}`);
-    for (const id of ids) assert.ok(leaves.some((l) => l.route === id), `路线 ${id} 没有叶子`);
+    assert.deepEqual(checkTreeLeaves(BRANDED, BRANDED.tree, hands), []);
+    for (const r of leaflessRoutes(BRANDED, BRANDED.tree, hands)) assert.equal(r.best, 0, r.id);
     assert.deepEqual(checkTree(BRANDED), []);
     assert.deepEqual(checkDeck(BRANDED), []);
   });
@@ -34,12 +35,19 @@ describe('决策树数据（#52）', () => {
     assert.ok(leavesOf(TREE).length >= 2);
   });
 
-  test('查得出：叶子指向不存在的路线、没有叶子的路线、重复问同一张卡、缺一边、问了速查之外的卡、覆盖措辞指向树里没有的卡或是空的', () => {
+  test('checkTreeLeaves 查得出：当过最好路线却没有叶子的路线；一手都不是最好路线的不算问题', () => {
+    const only = { route: 'white-albaz' };
+    const hs = [{ hand: [1], value: 0, values: { 'white-saint': 24, 'white-albaz': 20 } }, { hand: [2], value: 0, values: { 'white-albaz': 20, aluber: 14 } }];
+    assert.match(checkTreeLeaves(BRANDED, only, hs).join('\n'), /路线 white-saint 是 1 手的最好路线，却没有叶子指向它/);
+    assert.ok(!checkTreeLeaves(BRANDED, only, hs).join('\n').includes('aluber'));
+    assert.deepEqual(leaflessRoutes(BRANDED, only, hs).find((r) => r.id === 'aluber'), { id: 'aluber', best: 0 });
+  });
+
+  test('查得出：叶子指向不存在的路线、重复问同一张卡、缺一边、问了速查之外的卡、覆盖措辞指向树里没有的卡或是空的', () => {
     const t = (edit) => { const d = clone(); edit(d); return checkTree(d).join('\n'); };
     const firstLeaf = (n) => (n.route !== undefined ? n : firstLeaf(n.yes));
     const innerChild = (n) => [n.yes, n.no].find((c) => c.card !== undefined); // 根下面第一个还是问题的节点
     assert.match(t((d) => { firstLeaf(d.tree).route = 'nope'; }), /不存在的路线 nope/);
-    assert.match(t((d) => { d.tree = { route: 'white-albaz' }; }), /没有叶子指向它/);
     assert.match(t((d) => { innerChild(d.tree).card = d.tree.card; }), /重复问了/);
     assert.match(t((d) => { delete d.tree.no; }), /缺「是」或「否」/);
     assert.match(t((d) => { d.tree.card = 14558127; }), /不在起手速查里/);

@@ -49,7 +49,7 @@ describe('报告的统计：全部由 JSONL 的行算出', () => {
 
   test('按关键卡分组：单张关键卡归它那组，两张以上归多张组合，没有归都没有；每组手数、平均、最好、卡手数', () => {
     const by = Object.fromEntries(stats.groups.map((g) => [g.name, g]));
-    assert.deepEqual(stats.groups.map((g) => g.name), ['白之落胤', '烙印融合', '惨绝戏之导化 阿卢绯尔', '天底的使徒', '白之圣女 艾克利西亚', '烙印之气炎', '阿尔白斯之落胤', '多张组合', '都没有']);
+    assert.deepEqual(stats.groups.map((g) => g.name), ['白之落胤', '烙印融合', '惨绝戏之导化 阿卢绯尔', '天底的使徒', '白之圣女 艾克利西亚', '烙印之气炎', '阿尔白斯之落胤', '烙印开幕', '赫之圣女 卡尔塔西亚', '多张组合', '都没有']);
     assert.deepEqual([by['白之落胤'].n, by['白之落胤'].avg, by['白之落胤'].best, by['白之落胤'].bricks], [2, 2.5, 3, 0]);
     assert.deepEqual([by['烙印融合'].n, by['烙印融合'].avg, by['烙印融合'].best], [1, 2, 2]);
     assert.deepEqual([by['惨绝戏之导化 阿卢绯尔'].n, by['天底的使徒'].n, by['烙印之气炎'].n], [0, 0, 0]);

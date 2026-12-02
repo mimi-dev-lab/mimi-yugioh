@@ -7,12 +7,12 @@ const get = async (url, path) => { const res = await fetch(`${url}${path}`); ret
 const handOf = (id) => BRANDED.routes.find((r) => r.id === id).hand;
 
 describe('起手速查：GET /routes 的 lookup', () => {
-  test('关键卡各一项：白之落胤、烙印融合、阿卢绯尔、天底的使徒、白之圣女、烙印之气炎、阿尔白斯之落胤', async () => {
+  test('关键卡各一项：白之落胤、烙印融合、阿卢绯尔、天底的使徒、白之圣女、烙印之气炎、阿尔白斯之落胤、烙印开幕、卡尔塔西亚', async () => {
     const server = await start({ YUGIOH_ENGINE: ENGINE_DIR });
     try {
       const { status, body } = await get(server.url, '/routes');
       assert.equal(status, 200);
-      assert.deepEqual(body.lookup.map((e) => e.card.md), ['白之落胤', '烙印融合', '惨绝戏之导化 阿卢绯尔', '天底的使徒', '白之圣女 艾克利西亚', '烙印之气炎', '阿尔白斯之落胤']);
+      assert.deepEqual(body.lookup.map((e) => e.card.md), ['白之落胤', '烙印融合', '惨绝戏之导化 阿卢绯尔', '天底的使徒', '白之圣女 艾克利西亚', '烙印之气炎', '阿尔白斯之落胤', '烙印开幕', '赫之圣女 卡尔塔西亚']);
       for (const e of body.lookup) assert.ok(e.card.code && e.card.jp, `${e.card.md} 要带密码和日文名`);
       const by = (md) => body.lookup.find((e) => e.card.md === md);
       assert.deepEqual(by('白之落胤').routes.map((r) => r.id), ['white-albaz']);
@@ -21,10 +21,12 @@ describe('起手速查：GET /routes 的 lookup', () => {
       assert.deepEqual(by('惨绝戏之导化 阿卢绯尔').routes.map((r) => [r.id, r.with?.md ?? null]), [['aluber', null], ['branded-fusion-aluber', '烙印融合']]);
       assert.deepEqual(by('天底的使徒').routes.map((r) => r.id), ['nadir-servant']);
       assert.deepEqual(by('白之圣女 艾克利西亚').routes.map((r) => r.id), ['white-saint']);
-      // 烙印之气炎要搭一张怪兽：搭软绵雀精走一条，搭黑衣龙 阿尔比昂走另一条
-      assert.deepEqual(by('烙印之气炎').routes.map((r) => [r.id, r.with.md]), [['high-spirits-fuwalos', '多多迷宝・软绵雀精'], ['high-spirits-shrouded', '黑衣龙 阿尔比昂'], ['high-spirits-albaz', '阿尔白斯之落胤']]);
-      // 单拿阿尔白斯之落胤展不开：搭烙印之气炎走气炎＋阿尔白斯之落胤线
-      assert.deepEqual(by('阿尔白斯之落胤').routes.map((r) => [r.id, r.with.md, r.interrupts]), [['high-spirits-albaz', '烙印之气炎', 3]]);
+      // 烙印之气炎要搭一张怪兽：搭软绵雀精、黑衣龙 阿尔比昂、阿尔白斯之落胤各走一条；都没有时任意一只能给对方看的怪兽（不写搭哪张）
+      assert.deepEqual(by('烙印之气炎').routes.map((r) => [r.id, r.with?.md ?? null]), [['high-spirits-fuwalos', '多多迷宝・软绵雀精'], ['high-spirits-shrouded', '黑衣龙 阿尔比昂'], ['high-spirits-albaz', '阿尔白斯之落胤'], ['high-spirits-any', null]]);
+      // 单拿阿尔白斯之落胤展不开：搭烙印之气炎走气炎＋阿尔白斯之落胤线，搭卡尔塔西亚走卡尔塔西亚融合那条
+      assert.deepEqual(by('阿尔白斯之落胤').routes.map((r) => [r.id, r.with.md, r.interrupts]), [['high-spirits-albaz', '烙印之气炎', 3], ['cartesia-albaz', '赫之圣女 卡尔塔西亚', 1]]);
+      assert.deepEqual(by('烙印开幕').routes.map((r) => r.id), ['opening-aluber']);
+      assert.deepEqual(by('赫之圣女 卡尔塔西亚').routes.map((r) => [r.id, r.with.md]), [['cartesia-albaz', '阿尔白斯之落胤']]);
       assert.equal(by('烙印融合').routes[0].with, null, '单卡起手没有搭配的卡');
     } finally { server.stop(); }
   });

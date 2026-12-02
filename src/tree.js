@@ -9,7 +9,8 @@
 //   一条路线都走不通的手没有最好路线，树对它无从对错，不算导向正确（也不从分母里拿掉：N / 总手数）。
 //   另给一个更严的数：树指的路线走出的场面值等于这手的最好场面值（跑模拟时的最好值 value 和各路线值里最高的那个）。
 // 生成：从起手速查里出现的卡（deck.lookup 的关键卡、搭的卡、缺卡时手里有的卡）里挑问题，贪心：每个节点选能让「叶子路线命中的手数」增加最多的卡，
-// 增加 0 就不再分；每条路线自己的起手（route.hand）也当一个很轻的样本（权重 1，真实的一手是 1000），所以一手都没赢过的路线，只要能靠这些卡分出来也会有叶子；
+// 增加 0 就不再分；每条路线自己的起手（route.hand）也当一个很轻的样本（权重 1，真实的一手是 1000），所以一手都没赢过的路线，只要能靠这些卡分出来、又不让真实的手少对，也会有叶子；
+// 在 500 手里一手都不是最好路线的路线可能没有叶子（checkTreeLeaves 只要求当过最好路线的有叶子，报告「决策树导向」列出没有叶子的路线）；
 // 同分取先出现的卡、先排的路线。深度没有另外限制，每个问题都至少让一手（或一条路线）多对。纯函数。
 import { cardOf } from './deck.js';
 
@@ -122,15 +123,24 @@ export function checkTree(deck) {
     visit(node.no, [...above, node.card], `${at}→否`);
   };
   visit(deck.tree, [], '树根');
-  if (!problems.length) {
-    const leaves = new Set(leavesOf(deck.tree).map((l) => l.route));
-    for (const r of deck.routes) if (!leaves.has(r.id)) problems.push(`路线 ${r.id} 没有叶子指向它`);
-  }
   for (const [code, text] of Object.entries(deck.treeText?.questions ?? {})) {
     if (!asked.has(Number(code))) problems.push(`问题措辞覆盖的卡 ${code} 不在树里`);
     if (typeof text !== 'string' || !text.trim()) problems.push(`卡 ${code} 的问题措辞是空的`);
   }
   return problems;
+}
+
+// 树里没有叶子的路线：[{ id, best（是几手的最好路线）}]，按卡组里路线的先后。hands 同 buildTree
+export function leaflessRoutes(deck, tree, hands) {
+  const leaves = new Set(leavesOf(tree).map((l) => l.route));
+  return deck.routes.filter((r) => !leaves.has(r.id)).map((r) => ({ id: r.id, best: hands.filter((h) => bestRoutes(h).includes(r.id)).length }));
+}
+
+// 叶子够不够（要 500 手的数据，所以不在 checkTree 里）：当过至少一手最好路线的路线都要有叶子。
+// 一手都不是最好路线的（走得通的手里总有更好的路线，如被别的路线全面盖过）可以没有叶子：给它硬安一个叶子，树就会把人引到更差的路线。
+// 返回问题列表（空 = 没问题）
+export function checkTreeLeaves(deck, tree, hands) {
+  return leaflessRoutes(deck, tree, hands).filter((r) => r.best > 0).map((r) => `路线 ${r.id} 是 ${r.best} 手的最好路线，却没有叶子指向它`);
 }
 
 // 页面数据（GET /tree）：{ root, leaves }。root 是嵌套的节点，问题节点 { id, card, question, yes, no }、叶子 { id, route }，id 是从根走来的回答（根是 ''，是 y、否 n，如 'yn'）；

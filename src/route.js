@@ -4,12 +4,14 @@
 //   { idle: 动作, code }                 主阶段里对某张卡做某个动作（activate、summon、special-summon…）
 //   { chain: code }                      连锁窗口里发动某张卡的效果
 //   { pick: [code…] }                    选卡 / 选素材：按密码选，同一密码在列表里靠前的先选（卡组、手牌排在场上和墓地之前）
+//   { pickFirst: [code…] }               只选一张：按先后取第一张在合法项里的（出处写「任意一只龙族」这类时用；路线在自己的起手上选第一张，别的起手上换成手里有的那张）
 //   { option: i } / { place: i } / { position: i }   选第 i 个选项 / 格子 / 表示形式
 //   { finishPick: true }                 逐张选的提示里选「选完」
 //   idle 和 chain 的回应可以多带 desc（效果描述号）：同一张卡有几个能发动的效果时用它指定哪一个
-//   'finish'                             之后的连锁窗口全放行，直到我方回合结束
+//   'finish'                             之后的连锁窗口全放行，直到我方回合结束（遇到别的提示就抛错；passExtraChains 见下）
 // playRoute 的选项 passExtraChains（默认关，只有路线覆盖 src/route-coverage.js 用）：起手里有路线以外能连锁的卡（手坑、落胤与圣女……）时，引擎会多开路线没写的我方连锁窗口，
-//   或把路线里单独问发不发动的诱发并进连锁窗口。打开它时：回应对不上、当前又是连锁窗口，先放行再对；另外同一个发动换了提示形式也算对上（lenientIndices）。
+//   或把路线里单独问发不发动的诱发并进连锁窗口。打开它时：回应对不上、当前又是连锁窗口，先放行再对；另外同一个发动换了提示形式也算对上（lenientIndices）；
+//   'finish' 放到回合结束时，单独问发不发动的诱发（路线没写的，如起手的卡尔塔西亚在结束阶段）也选不发动。
 //   yesCodes（和 passExtraChains 一起给）：路线在自己的起手上重放时，每个 'yes' 回应问的是哪张卡的发动（playRoute 返回的 yesCodes，[步][回应] → 密码或 null）
 import { openHandSession } from './duel-session.js';
 
@@ -24,6 +26,11 @@ export function indicesFor(prompt, response) {
   if (response.option !== undefined) return prompt.kind === 'option' ? [response.option] : [-1];
   if (response.place !== undefined) return prompt.kind === 'place' ? [response.place] : [-1];
   if (response.position !== undefined) return prompt.kind === 'position' ? [response.position] : [-1];
+  if (response.pickFirst !== undefined) {
+    if (prompt.kind !== 'cards' && prompt.kind !== 'pick-one') return [-1];
+    for (const code of response.pickFirst) { const i = options.findIndex((o) => o.code === code && o.action !== 'unselect'); if (i >= 0) return [i]; }
+    return [-1];
+  }
   if (response.pick !== undefined) {
     if (prompt.kind !== 'cards' && prompt.kind !== 'pick-one') return [-1];
     const picked = [];
@@ -114,7 +121,9 @@ export async function playRoute(engine, deck, route, { seed, passExtraChains = f
           yes.push(null);
           for (let guard = 0; guard < 100 && !session.endBoard; guard++) {
             const prompt = session.prompt();
-            const pass = prompt?.kind === 'chain' ? prompt.options.findIndex((o) => o.action === 'pass') : -1;
+            // 放行模式下，单独问发不发动的诱发（问的是哪张卡的发动）也是路线没写的发动，选不发动
+            const declinable = passExtraChains && prompt?.kind === 'yes-no' && prompt.options[0].code !== undefined;
+            const pass = prompt?.kind === 'chain' ? prompt.options.findIndex((o) => o.action === 'pass') : declinable ? prompt.options.findIndex((o) => o.action === 'no') : -1;
             if (pass < 0) throw new Error(`${where}：回合还没结束，却遇到了放行不了的提示 ${prompt?.kind} [${prompt ? describeOptions(prompt) : ''}]`);
             choose(prompt, [pass]);
           }

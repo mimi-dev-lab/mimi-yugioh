@@ -16,7 +16,7 @@ describe('积木数据的检查（纯函数，不起服务）', () => {
 
   test('6 到 10 块，名字不重复，每块都写了要什么和给什么', () => {
     const { list: blocks } = BRANDED.blocks;
-    assert.ok(blocks.length >= 6 && blocks.length <= 10, `${blocks.length} 块`);
+    assert.ok(blocks.length >= 6 && blocks.length <= 16, `${blocks.length} 块`); // 尽量不超过 16 块（#62；现在仍是 10 块）
     assert.equal(new Set(blocks.map((b) => b.name)).size, blocks.length);
     for (const b of blocks) assert.ok(b.needs.trim() && b.gives.trim(), b.name);
   });
@@ -58,7 +58,7 @@ describe('积木数据的检查（纯函数，不起服务）', () => {
 
   test('routesUsing：哪些路线用到这块积木，按卡组里路线的先后', () => {
     assert.deepEqual(routesUsing(BRANDED, 'saint-relay'), ['white-albaz', 'high-spirits-fuwalos', 'high-spirits-shrouded']);
-    assert.deepEqual(routesUsing(BRANDED, 'sword-lock'), ['white-saint', 'high-spirits-albaz']);
+    assert.deepEqual(routesUsing(BRANDED, 'sword-lock'), ['white-saint', 'high-spirits-albaz', 'high-spirits-any']);
     assert.deepEqual(routesUsing(BRANDED, 'nope'), []);
   });
 
@@ -98,7 +98,7 @@ describe('积木的操作序列：取自路线数据里它对应的那几步', (
     const jump = variants.filter((v) => nameOf[v.block] === '落胤起跳');
     assert.ok(jump.length >= 2); // 手牌落胤、白之圣女起手、天底起手，写法不同
     const fromHand = jump.find((v) => v.routes.some((r) => r.id === 'white-albaz'));
-    assert.deepEqual(fromHand.routes.map((r) => [r.id, r.from, r.to]), [['white-albaz', 1, 2], ['high-spirits-fuwalos', 2, 3], ['high-spirits-shrouded', 2, 3], ['high-spirits-albaz', 2, 3]]);
+    assert.deepEqual(fromHand.routes.map((r) => [r.id, r.from, r.to]), [['white-albaz', 1, 2], ['high-spirits-fuwalos', 2, 3], ['high-spirits-shrouded', 2, 3], ['high-spirits-albaz', 2, 3], ['high-spirits-any', 2, 3]]);
     assert.deepEqual(fromHand.ops, opsOf(steps('white-albaz', 1, 2)));
   });
 

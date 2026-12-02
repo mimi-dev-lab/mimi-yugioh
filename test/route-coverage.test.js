@@ -7,13 +7,14 @@ import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { BRANDED } from '../src/decks/branded.js';
 import { parseJsonl } from '../src/opening-report.js';
-import { TOP_TYPES, coverageLines, coverageStats, coverageText, coverRows, headline, playableRoutes, typeName } from '../src/route-coverage.js';
+import { TOP_TYPES, coverageLines, coverageStats, coverageText, coveredHands, coverRows, headline, playableRoutes, typeName } from '../src/route-coverage.js';
+import { buildTree, treeFileText } from '../src/tree.js';
 import { playRoute } from '../src/route.js';
 import { ENGINE_DIR, openTestEngine } from './helpers.js';
 
 // A 白之落胤、B 烙印融合、C 阿卢绯尔、E 白之圣女（起手速查里的先后：A、B、C、天底、E、气炎、阿尔白斯）；手坑：灰流丽、增殖的Z、原初之神 法拉、抽牌小丑与封锁鸟
 const A = 73819701; const B = 44362883; const C = 62962630; const E = 55273560;
-const ASH = 14558127; const G = 23434538; const FARA = 82344137; const LOCK = 94145021; const VIRTUOUS = 30271097;
+const ASH = 14558127; const G = 23434538; const FARA = 82344137; const LOCK = 94145021; const VIRTUOUS = 30271097; const CARTESIA = 95515789;
 const route = (id) => BRANDED.routes.find((r) => r.id === id);
 const BRICK = [ASH, ASH, G, FARA, LOCK];
 
@@ -131,6 +132,12 @@ describe('一手里走得通的路线：要的起手卡在手里，并且引擎�
     assert.deepEqual([r.routes, r.withPass], [[], ['aluber']]);
   });
 
+  test('放到回合结束（finish）时遇到路线没写的可选诱发（起手的卡尔塔西亚在结束阶段问发不发动）：放行模式选不发动，照原样走不通', async () => {
+    const hand = [route('aluber').needs, CARTESIA, VIRTUOUS, ...route('aluber').hand.slice(3)];
+    const r = await playableRoutes(engine, BRANDED, { hand, seed: 7 });
+    assert.deepEqual([r.routes, r.withPass], [[], ['aluber']]);
+  });
+
   test('每条走得通的路线（两种都算）记下场面值：10 × 终场打断数 + 剩余手牌', async () => {
     const r = await playableRoutes(engine, BRANDED, { hand: route('white-saint').hand, seed: 7 });
     assert.equal(r.values['white-saint'], 24); // 三英 + 卡尔塔西亚两个打断，剩 4 张手牌
@@ -152,9 +159,9 @@ describe('scripts/route-coverage.js', () => {
 
   test('编的 3 手（2 手能走、1 手不能）：打印 2/3，覆盖数据逐手对，报告的第一节就是打印的那段', () => {
     const rows = [row(0, route('white-saint').hand, ['white-saint']), row(1, BRICK), row(2, route('nadir-servant').hand, ['nadir-servant'])];
-    const jsonl = join(dir, 'three.jsonl'); const out = join(dir, 'three-coverage.jsonl'); const md = join(dir, 'three.md');
+    const jsonl = join(dir, 'three.jsonl'); const out = join(dir, 'three-coverage.jsonl'); const md = join(dir, 'three.md'); const tree = join(dir, 'three-tree.js');
     writeFileSync(jsonl, rows.map((r) => `${JSON.stringify(r)}\n`).join(''));
-    const r = spawnSync(process.execPath, [SCRIPT, jsonl, '--out', out, '--report', md, '--engine', ENGINE_DIR], { encoding: 'utf8' });
+    const r = spawnSync(process.execPath, [SCRIPT, jsonl, '--out', out, '--tree', tree, '--report', md, '--engine', ENGINE_DIR], { encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /\*\*2\/3 手至少有一条路线走得通\*\*/);
     const coverage = parseJsonl(readFileSync(out, 'utf8'));
@@ -167,6 +174,8 @@ describe('scripts/route-coverage.js', () => {
     const printed = r.stdout.split('\n\n逐手结果写到')[0];
     assert.equal(first.slice('路线覆盖\n\n'.length).trimEnd(), printed.trimEnd());
     assert.match(printed, /\| （没有起手速查里的关键卡） \| 1 \| 100\.0% \|/);
+    // 决策树按这 3 手的覆盖数据重新生成，写到 --tree 给的地方（不碰仓里的 src/decks/branded-tree.js）
+    assert.equal(readFileSync(tree, 'utf8'), treeFileText(buildTree(BRANDED, coveredHands(rows, BRANDED, coverage))));
   });
 
   test('读不了 JSONL：退出 2', () => {

@@ -5,7 +5,7 @@ import { blockVariants, blocksSeenIn, coverHand, LOOSE, opInBlocks, opsOf, route
 import { expand } from './deck.js';
 import { keyCardsIn } from './opening-sim.js';
 import { cardOf } from './deck.js';
-import { leavesOf, questionsOf, scoreTree } from './tree.js';
+import { leaflessRoutes, leavesOf, questionsOf, scoreTree } from './tree.js';
 import { COVERAGE_PATH, coverageLines, coverageStats, coveredHands } from './route-coverage.js';
 import { MAX_BRANCH, MAX_COMBOS, MAX_DISCREPANCY } from './search.js';
 
@@ -107,9 +107,9 @@ function analyzeBlocks(rows, deck, { minLiftHands, playableIndexes }) {
 }
 
 // 决策树导向：全部手和能走通的手两个分母（hands 是 coveredHands 的结果）
-const treeStats = (tree, hands, playableIndexes) => ({
-  ...scoreTree(tree, hands), playable: { n: playableIndexes.size, correct: scoreTree(tree, hands.filter((h) => playableIndexes.has(h.index))).correct },
-  leaves: leavesOf(tree).length, questions: questionsOf(tree).length,
+const treeStats = (deck, hands, playableIndexes) => ({
+  ...scoreTree(deck.tree, hands), playable: { n: playableIndexes.size, correct: scoreTree(deck.tree, hands.filter((h) => playableIndexes.has(h.index))).correct },
+  leaves: leavesOf(deck.tree).length, questions: questionsOf(deck.tree).length, leafless: leaflessRoutes(deck, deck.tree, hands),
 });
 
 export function analyze(rows, deck, { coverage, minLiftHands = MIN_LIFT_HANDS }) {
@@ -165,7 +165,7 @@ export function analyze(rows, deck, { coverage, minLiftHands = MIN_LIFT_HANDS })
 
   return {
     total, routeCoverage, distribution, brickRate: total ? bricks.length / total : 0, avgInterrupts: mean(rows.map((r) => r.interrupts)), avgHandLeft: mean(rows.map((r) => r.handLeft)),
-    groups, candidates: { better, uncovered }, lift, blocks: blockStats, tree: deck.tree ? treeStats(deck.tree, coveredHands(rows, deck, coverage), routeCoverage.playableIndexes) : null,
+    groups, candidates: { better, uncovered }, lift, blocks: blockStats, tree: deck.tree ? treeStats(deck, coveredHands(rows, deck, coverage), routeCoverage.playableIndexes) : null,
     bricks: { n: bricks.length, withoutKey: bricks.filter((r) => keyOf(r).length === 0).length, noStarter: bricks.filter(noStarter).length, avgHandTraps: mean(bricks.map(handTraps)), overRepresented },
     avgHandTraps: mean(rows.map(handTraps)), noStarterAll: rows.filter(noStarter).length,
     masterSeed: uniqueValue(rows, 'masterSeed'), maxNodes: uniqueValue(rows, 'maxNodes'), cappedCount: rows.filter((r) => r.capped).length, replayBad: rows.filter((r) => r.searchReplayOk === false).length,
@@ -359,6 +359,7 @@ export function buildReport(rows, deck, { coverage, minLiftHands = MIN_LIFT_HAND
     line(`- **÷能走通的 ${t.playable.n} 手**（见「路线覆盖」）：正确 ${t.playable.correct} 手（${pct(t.playable.correct, t.playable.n)}）；其余 ${t.total - t.playable.n} 手（${pct(t.total - t.playable.n, t.total)}）没有路线走得通，树无从对错。`);
     line(`- 更严的口径（路线走出的场面值等于最好场面值）：${t.strict} / ${t.total} 手（${pct(t.strict, t.total)}）。`);
     line(`- 对照：不问任何问题、永远指同一条路线，最好的一条是「${routeName(t.single.route)}」，${t.single.correct} / ${t.total} 手。`);
+    if (t.leafless.length) line(`- 树里没有叶子的路线：${t.leafless.map((r) => `「${routeName(r.id)}」（${t.total} 手里是 ${r.best} 手的最好路线）`).join('、')}。一手都不是最好路线的，是走得通的手里总有更好的路线，树不把人引过去。`);
     line();
     line('每个叶子（路线）被走到几手、其中正确几手：');
     line();
