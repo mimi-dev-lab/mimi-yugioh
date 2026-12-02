@@ -100,7 +100,7 @@ export function coverageLines(deck, s) {
   line();
   line(`- **${headline(s)}**（${pct(s.playable, s.total)}）；${s.unplayable} 手（${pct(s.unplayable, s.total)}）一条都走不通。`);
   line(`- 走不通的手里有 ${s.onlyWithPass} 手，只是起手里有路线以外的手坑（如增殖的Z），引擎多开了路线没写的我方连锁窗口；把这些窗口放行掉（实战里点「不发动」）就有路线走得通。算上它们是 ${s.playable + s.onlyWithPass}/${s.total} 手（${pct(s.playable + s.onlyWithPass, s.total)}）。下面的数都按照原样。`);
-  line(`- 下面「积木覆盖率」「决策树导向」两节各给「÷${s.total}」和「÷能走通的 ${s.playable} 手」两个口径：÷${s.total} 里有 ${s.unplayable} 手是现有路线根本走不了的，量到的多半是路线缺口，不是积木或树本身。`);
+  line(`- 下面「积木覆盖率」「决策树导向」两节各给「÷${s.total}」和「÷能走通的 ${s.playable} 手」两个口径：÷${s.total} 里有 ${s.unplayable} 手是现有路线照原样走不了的，量到的多半是路线缺口，不是积木或树本身。`);
   line(s.unlikeRecorded
     ? `- 有 ${s.unlikeRecorded} 手走得通的路线和跑模拟时记录的（JSONL 的 \`routeValues\`）不同：路线数据在跑模拟之后改过。「新路线候选」和决策树的「最好路线」用的场面值来自 \`routeValues\`，按的是跑模拟时的路线；两个「÷能走通的手」按这里。`
     : '- 每手走得通的路线和跑模拟时记录的（JSONL 的 `routeValues`）逐手一致。');
