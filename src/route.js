@@ -8,6 +8,7 @@
 //   { finishPick: true }                 逐张选的提示里选「选完」
 //   idle 和 chain 的回应可以多带 desc（效果描述号）：同一张卡有几个能发动的效果时用它指定哪一个
 //   'finish'                             之后的连锁窗口全放行，直到我方回合结束
+// playRoute 的选项 passExtraChains（默认关，只有路线覆盖 src/route-coverage.js 用）：回应对不上、当前又是我方的连锁窗口时，先放行再对（起手里有路线以外的手坑时，引擎会多开路线没写的窗口）
 import { openHandSession } from './duel-session.js';
 
 export function indicesFor(prompt, response) {
@@ -66,7 +67,7 @@ const MECHANICAL = /^(发动|不发动|选完)$|^(放在 |选第 )/;
 // 用路线自己写的起手开局；seed 是洗牌的种子（不给用 1），路线不该依赖洗牌。
 // boards 是按 startsStep 切的每一步之后的场面；stepBoards 是路线数据里每一项 steps 走完后的场面（条数等于 route.steps，
 // 最后一步回合已结束时取终场），stepActions 是那一步里引擎动作的文字，stepActivated 是那一步里我方发动了效果的卡的密码，stepActivations 是那一步里每次发动 { code, description, zone }（效果描述号、发动时在哪个区），stepNormalSummon 是那一步走完后我方这回合的召唤权用掉了没有，stepEvents 是那一步里引擎发出的卡片移动等消息（session.events 的切片）
-export async function playRoute(engine, deck, route, { seed } = {}) {
+export async function playRoute(engine, deck, route, { seed, passExtraChains = false } = {}) {
   const session = await openHandSession(engine, deck, route.hand, seed);
   try {
     const boards = [];
@@ -77,6 +78,7 @@ export async function playRoute(engine, deck, route, { seed } = {}) {
     const stepActivations = [];
     const stepNormalSummon = [];
     const stepEvents = [];
+    let extraPasses = 0; // passExtraChains 放行掉的路线没写的连锁窗口数
     let stepTexts = [];
     const startBoard = session.board();
     const choose = (prompt, indices) => {
@@ -104,7 +106,16 @@ export async function playRoute(engine, deck, route, { seed } = {}) {
           if (!session.endBoard) throw new Error(`${where}：放行了 100 次回合还没结束`);
           continue;
         }
-        const prompt = session.prompt();
+        let prompt = session.prompt();
+        if (!prompt) throw new Error(`${where}：决斗已经结束`);
+        // passExtraChains：路线没写的我方连锁窗口（起手里路线以外的手坑，如增殖的Z，在回合开始或对方行动后能连锁）放行掉，再对这个回应
+        for (let guard = 0; passExtraChains && guard < 100 && prompt?.kind === 'chain' && indicesFor(prompt, response).some((i) => i < 0); guard++) {
+          const pass = prompt.options.findIndex((o) => o.action === 'pass');
+          if (pass < 0) break;
+          choose(prompt, [pass]);
+          extraPasses++;
+          prompt = session.prompt();
+        }
         if (!prompt) throw new Error(`${where}：决斗已经结束`);
         const indices = indicesFor(prompt, response);
         if (indices.some((i) => i < 0)) throw new Error(`${where}：当前提示是 ${prompt.kind}，合法项里没有它 [${describeOptions(prompt)}]`);
@@ -118,7 +129,7 @@ export async function playRoute(engine, deck, route, { seed } = {}) {
       stepEvents.push(session.events.slice(eventsBefore));
     });
     if (!session.endBoard) throw new Error('步骤走完了，我方回合还没结束（最后一步应该是 finish）');
-    return { endBoard: session.endBoard, startBoard, boards, steps: labels.map((l) => summarizeLabels(l)), stepBoards, stepActions, stepActivated, stepActivations, stepNormalSummon, stepEvents, scriptErrors: [...session.scriptErrors] };
+    return { endBoard: session.endBoard, startBoard, boards, steps: labels.map((l) => summarizeLabels(l)), stepBoards, stepActions, stepActivated, stepActivations, stepNormalSummon, stepEvents, extraPasses, scriptErrors: [...session.scriptErrors] };
   } finally {
     session.close();
   }

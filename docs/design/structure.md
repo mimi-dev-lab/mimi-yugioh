@@ -34,7 +34,8 @@ src/decks/branded-endgames.js  烙印的目标终场：`{ hands（模拟手数�
 src/decks/branded-lookup.js  烙印的起手速查数据：关键卡 → 路线，缺卡改走哪条（只指向 branded-routes.js 里的路线 id）
 src/search.js        最好场面搜索（离线分析用，#37）：在决斗会话里做有限偏离的深度优先搜索（存档回滚、置换表），按场面值评估终场；上限按节点数；纯逻辑，见「随机起手模拟」
 src/opening-sim.js   随机起手模拟：发牌（mulberry32）、总种子派生每手种子、一手的模拟（搜索 + 已知路线取更好的）、记录重放和对照；纯逻辑，引擎、「现在」由调用方注入
-src/opening-report.js  随机起手模拟的报告：JSONL 的行 → 统计（含积木覆盖率）→ docs/opening-analysis.md 的文字；纯函数
+src/opening-report.js  随机起手模拟的报告：JSONL 的行 + 路线覆盖数据 → 统计（含积木覆盖率）→ docs/opening-analysis.md 的文字；纯函数
+src/route-coverage.js  路线覆盖（#60）：500 手里现有每条路线能不能照原样走通（要的起手卡在手里 + 引擎重放），覆盖数据 docs/route-coverage.jsonl 的格式、和 JSONL 对齐的检查、统计（N/500、走不通的手按起手类型排）和报告第一节的文字；引擎由调用方注入
 src/engine-files.js  读引擎数据：cards.cdb（node:sqlite）和卡牌脚本，给会话提供 cardReader、scriptReader、卡名；只读
 src/anim-stage.js   路线动画的舞台：尺寸（800×859）、每个区的位置（横幅 / 发动牌专用条、怪兽区、魔陷区、额外怪兽区、手牌、左右两列堆）、颜色、守备横放的缩放、占位矩形；纯数据和几何
 src/anim-plan.js    路线动画的计划：读一条重放过的路线，每步按引擎的 `moves`（含落点的 sequence）配动作（卡从哪个区飞到哪一格、融合 / 同调的素材和特效、发动的光和连锁号、守备横放），产出轨道表、每个位置的时间段和合成页的 HTML 片段；纯函数
@@ -51,7 +52,8 @@ launchd/             在 mac mini 上常驻用的 launchd 配置 jp.lifan.mimi-y
 scripts/opening-sim.js  随机起手模拟（离线，#37）：固定种子发 5 张先攻起手，每手搜最好场面并试已知路线，每手一行追加到 JSONL，可续跑、可 `--shard` 并行；手动跑，不进 ./ci
 scripts/once-per-turn.js  引擎的卡牌脚本 + 覆盖表 → src/decks/branded-once-per-turn.js（换了引擎数据版本、卡组加了卡、改了覆盖表后跑）
 scripts/decision-tree.js  路线数据 + 500 手 JSONL → src/decks/branded-tree.js（改了路线、速查或重跑 500 手后跑，再跑 opening-report.js）
-scripts/opening-report.js  JSONL → docs/opening-analysis.md（纯计算）；`--merge` 把几个分片合成一份 JSONL
+scripts/opening-report.js  JSONL + docs/route-coverage.jsonl → docs/opening-analysis.md（纯计算）；`--merge` 把几个分片合成一份 JSONL
+scripts/route-coverage.js  JSONL → 现有路线逐手重放 → docs/route-coverage.jsonl，并重新生成报告、打印第一节（改了路线之后跑，约 10 秒，不进 ./ci）
 scripts/opening-common.js  opening-sim.js 和 opening-replay.js 共用：引擎数据目录的默认值、报错退出
 scripts/opening-replay.js  从 JSONL 取一手（`--seed` 或 `--index`）搜出的步骤，在引擎里重放，打出终场和打断数并和记录对照
 scripts/deploy.js    部署到 mini：导出 origin/main、核对、装依赖、换上、只重启自己的任务、冒烟；`--dry-run` 只演练

@@ -21,6 +21,8 @@ const row = (index, hand, keys, interrupts, handLeft, extra = {}) => ({
   end: { monsters: interrupts ? [MIRROR] : [], spellTraps: [], hand: Array(handLeft).fill(ASH) }, source: 'search',
   searchValue: 10 * interrupts + handLeft, routeValue: null, bestRoute: null, routeValues: { 'white-albaz': null }, capped: false, nodes: 100 * (index + 1), maxNodes: 5000, ms: 1000, searchReplayOk: true, steps: [step(`第 ${index} 手`)], ...extra,
 });
+// 覆盖数据（docs/route-coverage.jsonl 的格式）照每手记录的 routeValues 写：走得通 = 值不是 null
+const recorded = (rows) => rows.map((r) => ({ index: r.index, seed: r.seed, routes: Object.keys(r.routeValues).filter((id) => r.routeValues[id] !== null), withPass: [] }));
 const ROWS = [
   row(0, [A, ASH, G, SUP, LOCK], [A], 3, 2, { routeValue: 24, bestRoute: 'white-albaz', routeValues: { 'white-albaz': 24 } }),
   row(1, [A, ASH, ASH, FARA, LOCK], [A], 2, 3, { source: 'white-albaz', searchValue: 22, routeValue: 24, bestRoute: 'white-albaz', routeValues: { 'white-albaz': 24 }, value: 24, capped: true }),
@@ -33,7 +35,7 @@ const ROWS = [
 ];
 
 describe('报告的统计：全部由 JSONL 的行算出', () => {
-  const stats = analyze(ROWS, BRANDED, { minLiftHands: 1 });
+  const stats = analyze(ROWS, BRANDED, { coverage: recorded(ROWS), minLiftHands: 1 });
 
   test('打断数分布：0 / 1 / 2 / 3+，卡手率 = 0 打断的占比，平均打断数', () => {
     assert.equal(stats.total, 8);
@@ -54,7 +56,8 @@ describe('报告的统计：全部由 JSONL 的行算出', () => {
     assert.equal(stats.groups.reduce((s, g) => s + g.n, 0), 8);
     // 阿尔白斯之落胤是关键卡：只有它的手归它那组，不再归「都没有」
     const ALBAZ_ORIG = 68468459;
-    const own = analyze([row(0, [ALBAZ_ORIG, ASH, G, FARA, LOCK], [], 1, 4)], BRANDED, { minLiftHands: 1 }).groups;
+    const only = [row(0, [ALBAZ_ORIG, ASH, G, FARA, LOCK], [], 1, 4)];
+    const own = analyze(only, BRANDED, { coverage: recorded(only), minLiftHands: 1 }).groups;
     assert.deepEqual(own.filter((g) => g.n).map((g) => g.name), ['阿尔白斯之落胤']);
   });
 
@@ -82,7 +85,7 @@ describe('报告的统计：全部由 JSONL 的行算出', () => {
   });
 
   test('每张卡手数不到 minLiftHands 的不列', () => {
-    const strict = analyze(ROWS, BRANDED, { minLiftHands: 4 });
+    const strict = analyze(ROWS, BRANDED, { coverage: recorded(ROWS), minLiftHands: 4 });
     assert.ok(strict.lift.every((c) => c.n >= 4));
     assert.ok(!strict.lift.some((c) => c.code === C));
   });
@@ -122,9 +125,15 @@ const BLOCK_ROWS = (() => {
     row(6, [A, ASH, G, FARA, LOCK], [A], 3, 2, { steps: [{ text: '发动 灰流丽', do: [{ idle: 'activate', code: ASH }] }, ...routeSteps('white-albaz', 1, 2)] }), // 开头就是没见过的操作
   ];
 })();
+// 能走通的手：第 0（严格拼得出）、4（拼不出）、5（只有放宽拼得出）手。÷能走通的 3 手：严格 1 手，放宽 2 手
+const BLOCK_COVERAGE = BLOCK_ROWS.map((r) => ({ index: r.index, seed: r.seed, routes: { 0: ['white-saint'], 4: ['white-albaz'], 5: ['aluber'] }[r.index] ?? [], withPass: [] }));
 
 describe('积木覆盖率：只用积木能拼出多少手的最好展开', () => {
-  const { blocks } = analyze(BLOCK_ROWS, BRANDED, { minLiftHands: 1 });
+  const { blocks } = analyze(BLOCK_ROWS, BRANDED, { coverage: BLOCK_COVERAGE, minLiftHands: 1 });
+
+  test('÷能走通的手：分母是覆盖数据里至少一条路线走得通的手，分子是其中拼得出的', () => {
+    assert.deepEqual(blocks.playable, { n: 3, strict: 1, loose: 2 });
+  });
 
   test('分母去掉没有展开的手（只有盖放和结束回合）；严格口径拼得出 2 手，放宽口径 3 手', () => {
     assert.equal(blocks.total, 7);
@@ -177,7 +186,8 @@ describe('积木覆盖率：只用积木能拼出多少手的最好展开', () =
 
   test('「常见」的门槛是占有展开的手的 10%：手数一多，只出现 1 手的卡不再列', () => {
     const filler = Array.from({ length: 10 }, (_, i) => row(100 + i, [ASH, G, FARA, LOCK, LOCK], [], 1, 4, { steps: [{ text: '发动 灰流丽', do: [{ idle: 'activate', code: ASH }] }] }));
-    const diluted = analyze([...BLOCK_ROWS, ...filler], BRANDED, { minLiftHands: 1 }).blocks;
+    const all = [...BLOCK_ROWS, ...filler];
+    const diluted = analyze(all, BRANDED, { coverage: recorded(all), minLiftHands: 1 }).blocks;
     assert.equal(diluted.withExpansion, 15);
     assert.deepEqual(diluted.neverCovered.map((c) => [c.code, c.hands]), [[A, 2]]); // C 只有 1 手（6.7%），A 有 2 手（13.3%）
   });
@@ -189,20 +199,20 @@ describe('积木覆盖率：只用积木能拼出多少手的最好展开', () =
     assert.ok(blocks.uncovered.avgDepth > 0 && blocks.uncovered.avgDepth < blocks.uncovered.avgOps);
   });
 
-  test('报告里写出结论：两个分母的数字、原因（选卡不是主因、圣女接力 0 手、常见起手卡拼得出的手里 0）', () => {
-    const text = buildReport(BLOCK_ROWS, BRANDED, { minLiftHands: 1 });
-    assert.match(text, /按全部 7 手算：严格口径 2 手（28\.6%），放宽口径 3 手（42\.9%）/);
+  test('报告里写出结论：三个分母的数字、原因（选卡不是主因、圣女接力 0 手、常见起手卡拼得出的手里 0）', () => {
+    const text = buildReport(BLOCK_ROWS, BRANDED, { coverage: BLOCK_COVERAGE, minLiftHands: 1 });
+    assert.match(text, /\*\*÷7\*\*（全部手）：严格口径 2 手（28\.6%），放宽口径 3 手（42\.9%）/);
+    assert.match(text, /\*\*÷能走通的 3 手\*\*[^\n]*严格口径拼得出 1 手（33\.3%），放宽口径 2 手（66\.7%）/);
     assert.match(text, /表示形式不同不是主因：放宽口径只多拼出 1 手（占严格口径没拼出的 3 手的 33\.3%）[^\n]*放宽后仍有 2 手拼不出/);
     assert.match(text, /拼得出的手里一手都没用到的积木：[^\n]*圣女接力（用在 3 条路线）/);
     assert.match(text, /起手里常见[^\n]*拼得出的手里一手都没有的卡：[^\n]*白之落胤[^\n]*2 手，40\.0%/);
   });
 
   test('报告里有这一节：覆盖率数字、口径、每块积木的用处、没拼出的手的共同点；用的是现在的路线数据', () => {
-    const text = buildReport(BLOCK_ROWS, BRANDED, { minLiftHands: 1 });
+    const text = buildReport(BLOCK_ROWS, BRANDED, { coverage: BLOCK_COVERAGE, minLiftHands: 1 });
     assert.match(text, /## 积木覆盖率/);
     assert.match(text, /- 积木覆盖率（票 #48）：拿每手最好展开的引擎操作序列/); // 「怎么跑的」里有口径
-    assert.match(text, /5 手有展开[^\n]*2 手（40\.0%）/);
-    assert.match(text, /放宽口径[^\n]*3 手（60\.0%）/);
+    assert.match(text, /按有展开的 5 手算：严格口径 2 手（40\.0%），放宽口径 3 手（60\.0%）/);
     assert.match(text, /2 手最好展开只有盖放和结束回合/);
     assert.match(text, /\| 收网 \| 2 \|/);
     assert.match(text, /没拼出的 3 手/);
@@ -211,10 +221,19 @@ describe('积木覆盖率：只用积木能拼出多少手的最好展开', () =
 });
 
 describe('报告文字：同一份 JSONL 同一份报告', () => {
-  const text = buildReport(ROWS, BRANDED, { minLiftHands: 1 });
+  const text = buildReport(ROWS, BRANDED, { coverage: recorded(ROWS), minLiftHands: 1 });
 
   test('确定：同样的行生成同样的文字', () => {
-    assert.equal(buildReport(structuredClone(ROWS), BRANDED, { minLiftHands: 1 }), text);
+    assert.equal(buildReport(structuredClone(ROWS), BRANDED, { coverage: recorded(ROWS), minLiftHands: 1 }), text);
+  });
+
+  test('第一节是路线覆盖；决策树的「÷能走通的手」按覆盖数据，不按 routeValues（覆盖数据说一手都走不通时分子分母都是 0）', () => {
+    assert.match(text, /^# [^\n]*\n\n[^\n]*\n\n## 路线覆盖\n/);
+    assert.match(text, /\*\*÷能走通的 2 手\*\*（见「路线覆盖」）：正确 2 手/);
+    const none = recorded(ROWS).map((c) => ({ ...c, routes: [] }));
+    const changed = buildReport(ROWS, BRANDED, { coverage: none, minLiftHands: 1 });
+    assert.match(changed, /\*\*÷能走通的 0 手\*\*（见「路线覆盖」）：正确 0 手/);
+    assert.match(changed, /有 2 手走得通的路线和跑模拟时记录的/);
   });
 
   test('写明手数、总种子、上限、超上限手数，和重算、重放的命令', () => {
@@ -236,7 +255,8 @@ describe('报告文字：同一份 JSONL 同一份报告', () => {
     assert.match(text, /「已知路线」指跑模拟时卡组数据里的那 1 条（white-albaz）/);
     for (const r of BRANDED.routes.filter((x) => x.id !== 'white-albaz')) assert.ok(text.includes(`${r.name}（${r.id}）`), r.id);
     const allRoutes = Object.fromEntries(BRANDED.routes.map((r) => [r.id, null]));
-    assert.doesNotMatch(buildReport(ROWS.map((r) => ({ ...r, routeValues: allRoutes })), BRANDED), /之后新加的路线/);
+    const withAll = ROWS.map((r) => ({ ...r, routeValues: allRoutes }));
+    assert.doesNotMatch(buildReport(withAll, BRANDED, { coverage: recorded(withAll) }), /之后新加的路线/);
   });
 
   test('打断数分布和卡手率的数字在文字里', () => {
@@ -256,7 +276,7 @@ describe('报告文字：同一份 JSONL 同一份报告', () => {
     const v = (label, commit, distribution, avgInterrupts) => ({ label, commit, masterSeed: 20261126, maxNodes: 5000, total: 8, distribution, avgInterrupts, avgHandLeft: 3, better: 5, uncovered: 2, note: `${label}的说明（commit ${commit}）` });
     const v1 = v('第一版', 'abc1234', { 0: 1, 1: 1, 2: 2, '3+': 4 }, 2.5);
     const v2 = v('第二版', 'def5678', { 0: 2, 1: 1, 2: 2, '3+': 3 }, 2.25);
-    const text = buildReport(ROWS, BRANDED, { priorVersions: [v1, v2] });
+    const text = buildReport(ROWS, BRANDED, { coverage: recorded(ROWS), priorVersions: [v1, v2] });
     assert.match(text, /## 返工说明/);
     assert.match(text, /第一版的说明（commit abc1234）/);
     assert.match(text, /第二版的说明（commit def5678）/);
@@ -266,16 +286,16 @@ describe('报告文字：同一份 JSONL 同一份报告', () => {
     assert.match(text, /\| 3\+ \| 4 \| 50\.0% \| 3 \| 37\.5% \| 2 \| 25\.0% \|/);
     assert.match(text, /\| 平均打断数 \| 2\.50 \| 2\.25 \| 1\.50 \|/);
     assert.ok(text.indexOf('## 返工说明') < text.indexOf('## 打断数分布'));
-    const onlySecond = buildReport(ROWS, BRANDED, { priorVersions: [{ ...v1, maxNodes: 100000 }, v2] });
+    const onlySecond = buildReport(ROWS, BRANDED, { coverage: recorded(ROWS), priorVersions: [{ ...v1, maxNodes: 100000 }, v2] });
     assert.doesNotMatch(onlySecond, /第一版的说明/);
     assert.match(onlySecond, /\| 打断数 \| 第二版手数 \| 第二版占比 \| 这一版手数 \| 这一版占比 \|/);
-    assert.doesNotMatch(buildReport(ROWS, BRANDED, { priorVersions: [{ ...v1, total: 500 }] }), /返工说明/);
-    assert.doesNotMatch(buildReport(ROWS, BRANDED), /返工说明/); // 默认的之前几版是 500 手、上限 100000
+    assert.doesNotMatch(buildReport(ROWS, BRANDED, { coverage: recorded(ROWS), priorVersions: [{ ...v1, total: 500 }] }), /返工说明/);
+    assert.doesNotMatch(buildReport(ROWS, BRANDED, { coverage: recorded(ROWS) }), /返工说明/); // 默认的之前几版是 500 手、上限 100000
   });
 
   test('没有任何手超上限、没有候选时也能生成（写「没有」）', () => {
     const plain = ROWS.filter((r) => r.index >= 4).map((r) => ({ ...r, capped: false }));
-    const t = buildReport(plain, BRANDED, { minLiftHands: 1 });
+    const t = buildReport(plain, BRANDED, { coverage: recorded(plain), minLiftHands: 1 });
     assert.match(t, /超上限（capped）的手：0 手/);
     assert.match(t, /没有/);
   });
@@ -284,12 +304,12 @@ describe('报告文字：同一份 JSONL 同一份报告', () => {
 describe('行里的总种子或上限不止一个值：报错，不拼出一个不存在的数', () => {
   test('上限不一样（5000 和 100000）：analyze 和 buildReport 都报错，信息里有字段名和两个值', () => {
     const mixed = [ROWS[0], { ...ROWS[1], maxNodes: 100000 }];
-    for (const run of [() => analyze(mixed, BRANDED), () => buildReport(mixed, BRANDED)]) assert.throws(run, /maxNodes[\s\S]*5000[\s\S]*100000/);
+    for (const run of [() => analyze(mixed, BRANDED, { coverage: recorded(mixed) }), () => buildReport(mixed, BRANDED, { coverage: recorded(mixed) })]) assert.throws(run, /maxNodes[\s\S]*5000[\s\S]*100000/);
   });
 
   test('总种子不一样：报错', () => {
     const mixed = [ROWS[0], { ...ROWS[1], masterSeed: 1 }];
-    assert.throws(() => buildReport(mixed, BRANDED), /masterSeed[\s\S]*1[\s\S]*20261126/);
+    assert.throws(() => buildReport(mixed, BRANDED, { coverage: recorded(mixed) }), /masterSeed[\s\S]*1[\s\S]*20261126/);
   });
 });
 
@@ -301,19 +321,21 @@ describe('JSONL 读入', () => {
   });
 });
 
-// 全量跑完、报告提交以后才有这两个文件
+// 全量跑完、报告提交以后才有这三个文件
 const MD = fileURLToPath(new URL('../docs/opening-analysis.md', import.meta.url));
 const JSONL = fileURLToPath(new URL('../docs/opening-analysis.jsonl', import.meta.url));
-describe('提交的报告', { skip: !existsSync(MD) || !existsSync(JSONL) }, () => {
-  test('docs/opening-analysis.md 等于用 scripts/opening-report.js 从 docs/opening-analysis.jsonl 重新生成的', () => {
-    assert.equal(readFileSync(MD, 'utf8'), buildReport(parseJsonl(readFileSync(JSONL, 'utf8')), BRANDED));
+const COVERAGE = fileURLToPath(new URL('../docs/route-coverage.jsonl', import.meta.url));
+const committedCoverage = () => parseJsonl(readFileSync(COVERAGE, 'utf8'));
+describe('提交的报告', { skip: !existsSync(MD) || !existsSync(JSONL) || !existsSync(COVERAGE) }, () => {
+  test('docs/opening-analysis.md 等于用 scripts/opening-report.js 从 docs/opening-analysis.jsonl 和 docs/route-coverage.jsonl 重新生成的', () => {
+    assert.equal(readFileSync(MD, 'utf8'), buildReport(parseJsonl(readFileSync(JSONL, 'utf8')), BRANDED, { coverage: committedCoverage() }));
   });
 });
 
 // 报告里附完整步骤的新路线候选（至少 3 个）：用 replayRow 在引擎里重放，和记录对照应当一致
-describe('提交的 JSONL 里的新路线候选能在引擎里重放', { skip: !existsSync(JSONL) }, () => {
+describe('提交的 JSONL 里的新路线候选能在引擎里重放', { skip: !existsSync(JSONL) || !existsSync(COVERAGE) }, () => {
   test('报告附完整步骤的候选：至少 3 个，每个重放的场面值（和来自搜索时的终场）与记录一致', async () => {
-    const details = candidateDetails(analyze(parseJsonl(readFileSync(JSONL, 'utf8')), BRANDED));
+    const details = candidateDetails(analyze(parseJsonl(readFileSync(JSONL, 'utf8')), BRANDED, { coverage: committedCoverage() }));
     assert.ok(details.length >= 3, `候选只有 ${details.length} 个`);
     const engine = await openTestEngine();
     for (const r of details) assert.deepEqual(checkReplay(r, await replayRow(engine, BRANDED, r)), [], `种子 ${r.seed}（第 ${r.index} 手）`);
@@ -326,29 +348,42 @@ describe('scripts/opening-report.js', () => {
   after(() => rmSync(dir, { recursive: true, force: true }));
   const write = (name, list) => { const p = join(dir, name); writeFileSync(p, list.map((r) => `${JSON.stringify(r)}\n`).join('')); return p; };
   const run = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8' });
+  const coverageOf = (name, list) => write(name, recorded(list));
 
   test('JSONL → 报告：输出和 buildReport 一样', () => {
     const jsonl = write('all.jsonl', ROWS);
     const md = join(dir, 'all.md');
-    const r = run(jsonl, '--out', md);
+    const r = run(jsonl, '--out', md, '--coverage', coverageOf('all-coverage.jsonl', ROWS));
     assert.equal(r.status, 0, r.stderr);
-    assert.equal(readFileSync(md, 'utf8'), buildReport(ROWS, BRANDED));
+    assert.equal(readFileSync(md, 'utf8'), buildReport(ROWS, BRANDED, { coverage: recorded(ROWS) }));
+  });
+
+  test('覆盖数据和 JSONL 的手对不上（少一手、种子不同）：报错退出，提示重跑 route-coverage.js，不写报告', () => {
+    const jsonl = write('stale.jsonl', ROWS);
+    const md = join(dir, 'stale.md');
+    for (const coverage of [coverageOf('short.jsonl', ROWS.slice(1)), write('seed.jsonl', recorded(ROWS).map((c) => ({ ...c, seed: c.seed + 1 })))]) {
+      const r = run(jsonl, '--out', md, '--coverage', coverage);
+      assert.equal(r.status, 2);
+      assert.match(r.stderr, /route-coverage\.js/);
+      assert.ok(!existsSync(md));
+    }
   });
 
   test('--merge：几个分片合成一份按 index 排好的 JSONL，报告和不分片的一样', () => {
     const a = write('s0.jsonl', ROWS.filter((r) => r.index % 2 === 0));
     const b = write('s1.jsonl', ROWS.filter((r) => r.index % 2 === 1));
     const merged = join(dir, 'merged.jsonl'); const md = join(dir, 'merged.md');
-    const r = run(a, b, '--merge', merged, '--out', md);
+    const r = run(a, b, '--merge', merged, '--out', md, '--coverage', coverageOf('merged-coverage.jsonl', ROWS));
     assert.equal(r.status, 0, r.stderr);
     assert.deepEqual(parseJsonl(readFileSync(merged, 'utf8')), ROWS);
-    assert.equal(readFileSync(md, 'utf8'), buildReport(ROWS, BRANDED));
+    assert.equal(readFileSync(md, 'utf8'), buildReport(ROWS, BRANDED, { coverage: recorded(ROWS) }));
   });
 
   test('各行的上限不一样：报错退出，不写报告也不写合并文件', () => {
-    const mixed = write('mixed.jsonl', [ROWS[0], { ...ROWS[1], maxNodes: 100000 }]);
+    const rows = [ROWS[0], { ...ROWS[1], maxNodes: 100000 }];
+    const mixed = write('mixed.jsonl', rows);
     const md = join(dir, 'mixed.md'); const merged = join(dir, 'mixed-merged.jsonl');
-    const r = run(mixed, '--out', md, '--merge', merged);
+    const r = run(mixed, '--out', md, '--merge', merged, '--coverage', coverageOf('mixed-coverage.jsonl', rows));
     assert.equal(r.status, 2);
     assert.match(r.stderr, /maxNodes/);
     assert.ok(!existsSync(md) && !existsSync(merged));
