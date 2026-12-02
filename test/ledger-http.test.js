@@ -63,7 +63,7 @@ describe('资源账本：GET /route 每步的 ledger', () => {
     } finally { server.stop(); }
   });
 
-  test('每条路线发动的每个效果都认得出是哪张卡的第几个效果（新路线用到新效果要补账本数据）', async () => {
+  test('每条路线发动的每个效果都认得出是哪张卡的第几个效果（表由卡牌脚本生成，见 test/once-per-turn.test.js）', async () => {
     const engine = await openTestEngine();
     for (const def of BRANDED.routes) {
       const played = await playRoute(engine, BRANDED, def);
