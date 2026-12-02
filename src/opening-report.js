@@ -3,10 +3,10 @@
 // 纯函数：只看传进来的行、覆盖数据和卡组数据，不读时间、不读文件；同样的行得到同样的文字（毫秒只在「总耗时」里出现，它来自行里记的 ms）。
 import { blockVariants, blocksSeenIn, coverHand, LOOSE, opInBlocks, opsOf, routesUsing } from './blocks.js';
 import { expand } from './deck.js';
-import { keyCardsIn } from './opening-sim.js';
+import { hasExpansion, keyCardsIn } from './opening-sim.js';
 import { cardOf } from './deck.js';
-import { leavesOf, questionsOf, scoreTree } from './tree.js';
-import { COVERAGE_PATH, coverageLines, coverageStats } from './route-coverage.js';
+import { leaflessRoutes, leavesOf, questionsOf, scoreTree } from './tree.js';
+import { COVERAGE_PATH, coverageLines, coverageStats, coveredHands } from './route-coverage.js';
 import { MAX_BRANCH, MAX_COMBOS, MAX_DISCREPANCY } from './search.js';
 
 export const MIN_LIFT_HANDS = 10; // 「每张卡在手时」只列至少在这么多手里出现过的卡（手数太少，平均不稳）
@@ -54,8 +54,6 @@ function uniqueValue(rows, field) {
 
 // 积木覆盖率（票 #48）：每手的最好展开（steps 的操作序列）能不能只用积木拼出来，口径见 src/blocks.js 的 coverHand 和报告「积木覆盖率」一节。
 // 没有展开的手（最好展开里没有发动、召唤、特殊召唤和连锁发动，只有盖放和结束回合）没东西可拼，不算在分母里。
-const EXPANDS = ['activate', 'summon', 'special-summon'];
-const hasExpansion = (steps) => steps.some((s) => s.do.some((op) => typeof op === 'object' && (EXPANDS.includes(op.idle) || op.chain !== undefined)));
 
 function analyzeBlocks(rows, deck, { minLiftHands, playableIndexes }) {
   const variants = blockVariants(deck);
@@ -105,6 +103,12 @@ function analyzeBlocks(rows, deck, { minLiftHands, playableIndexes }) {
     },
   };
 }
+
+// 决策树导向：全部手和能走通的手两个分母（hands 是 coveredHands 的结果）
+const treeStats = (deck, hands, playableIndexes) => ({
+  ...scoreTree(deck.tree, hands), playable: { n: playableIndexes.size, correct: scoreTree(deck.tree, hands.filter((h) => playableIndexes.has(h.index))).correct },
+  leaves: leavesOf(deck.tree).length, questions: questionsOf(deck.tree).length, leafless: leaflessRoutes(deck, deck.tree, hands),
+});
 
 export function analyze(rows, deck, { coverage, minLiftHands = MIN_LIFT_HANDS }) {
   const routeCoverage = coverageStats(rows, deck, coverage);
@@ -159,7 +163,7 @@ export function analyze(rows, deck, { coverage, minLiftHands = MIN_LIFT_HANDS })
 
   return {
     total, routeCoverage, distribution, brickRate: total ? bricks.length / total : 0, avgInterrupts: mean(rows.map((r) => r.interrupts)), avgHandLeft: mean(rows.map((r) => r.handLeft)),
-    groups, candidates: { better, uncovered }, lift, blocks: blockStats, tree: deck.tree ? { ...scoreTree(deck.tree, rows), playable: { n: routeCoverage.playable, correct: scoreTree(deck.tree, rows.filter((r) => routeCoverage.playableIndexes.has(r.index))).correct }, leaves: leavesOf(deck.tree).length, questions: questionsOf(deck.tree).length } : null,
+    groups, candidates: { better, uncovered }, lift, blocks: blockStats, tree: deck.tree ? treeStats(deck, coveredHands(rows, deck, coverage), routeCoverage.playableIndexes) : null,
     bricks: { n: bricks.length, withoutKey: bricks.filter((r) => keyOf(r).length === 0).length, noStarter: bricks.filter(noStarter).length, avgHandTraps: mean(bricks.map(handTraps)), overRepresented },
     avgHandTraps: mean(rows.map(handTraps)), noStarterAll: rows.filter(noStarter).length,
     masterSeed: uniqueValue(rows, 'masterSeed'), maxNodes: uniqueValue(rows, 'maxNodes'), cappedCount: rows.filter((r) => r.capped).length, replayBad: rows.filter((r) => r.searchReplayOk === false).length,
@@ -339,20 +343,21 @@ export function buildReport(rows, deck, { coverage, minLiftHands = MIN_LIFT_HAND
     const routeName = (id) => deck.routes.find((r) => r.id === id)?.name ?? id;
     line('## 决策树导向');
     line();
-    line(`规格 #45、票 #52。决策树（\`src/decks/branded-tree.js\`，由 \`scripts/decision-tree.js\` 生成）共 ${t.questions} 种问题、${t.leaves} 个叶子，每个叶子指向一条路线。这一节回答：按树走，走到的路线是不是这手的最好路线。`);
+    line(`规格 #45、票 #52。决策树（\`src/decks/branded-tree.js\`，由 \`scripts/route-coverage.js\` 生成）共 ${t.questions} 种问题、${t.leaves} 个叶子，每个叶子指向一条路线。这一节回答：按树走，走到的路线是不是这手的最好路线。`);
     line();
     line('口径（\`src/tree.js\` 文件头也写了）：');
     line();
-    line('- 「能走通的路线」：这手的 `routeValues` 里值不是 null 的路线（把路线的操作原样喂给这手的牌，引擎都接得住）。「最好路线」：能走通的路线里场面值最高的，并列的都算。');
+    line(`- 「能走通的路线」：「路线覆盖」一节说的走得通（路线没写的连锁窗口放行掉），场面值取自 \`${COVERAGE_PATH}\` 的 \`values\`（每手照这条路线走出的终场算的），不用跑模拟时记录的 \`routeValues\`。「最好路线」：能走通的路线里场面值最高的，并列的都算。`);
     line('- 一手按树从根问到叶子（问题只看这手起手 5 张里有没有某张卡），走到的叶子路线在最好路线里就算导向正确。');
     line('- 一条路线都走不通的手没有最好路线，不算导向正确。两个分母：全部手（走不通的手留在分母里），和能走通的手（只看至少一条路线走得通的手）。');
-    line('- 更严的数：树指的路线走出的场面值等于这手的最好场面值（搜索和路线里更高的那个，即 `value`），路线比搜索差的手不算。');
+    line('- 更严的数：树指的路线走出的场面值等于这手的最好场面值（跑模拟时的最好值 `value` 和各路线值里最高的那个），路线比搜索差的手不算。');
     line('- 树是用这同一批手生成的（贪心，生成规则见 `src/tree.js`），所以下面是在样本内的数，不是对新手的预测。');
     line();
     line(`- ÷${t.total}：**正确导向 ${t.correct} / ${t.total} 手**（${pct(t.correct, t.total)}）。`);
     line(`- **÷能走通的 ${t.playable.n} 手**（见「路线覆盖」）：正确 ${t.playable.correct} 手（${pct(t.playable.correct, t.playable.n)}）；其余 ${t.total - t.playable.n} 手（${pct(t.total - t.playable.n, t.total)}）没有路线走得通，树无从对错。`);
     line(`- 更严的口径（路线走出的场面值等于最好场面值）：${t.strict} / ${t.total} 手（${pct(t.strict, t.total)}）。`);
     line(`- 对照：不问任何问题、永远指同一条路线，最好的一条是「${routeName(t.single.route)}」，${t.single.correct} / ${t.total} 手。`);
+    if (t.leafless.length) line(`- 树里没有叶子的路线：${t.leafless.map((r) => `「${routeName(r.id)}」（${t.total} 手里是 ${r.best} 手的最好路线）`).join('、')}。一手都不是最好路线的，是走得通的手里总有更好的路线，树不把人引过去。`);
     line();
     line('每个叶子（路线）被走到几手、其中正确几手：');
     line();
@@ -372,7 +377,7 @@ export function buildReport(rows, deck, { coverage, minLiftHands = MIN_LIFT_HAND
   line();
   line('```');
   line(`node scripts/opening-sim.js --count ${s.total} --seed ${s.masterSeed} --max-nodes ${s.maxNodes} --out ${JSONL_PATH}   # 重跑模拟（已有的行会跳过，续跑）`);
-  line(`node scripts/route-coverage.js   # 现有路线逐手重放，重写 ${COVERAGE_PATH} 和本文件（改了路线之后跑）`);
+  line(`node scripts/route-coverage.js   # 现有路线逐手重放，重写 ${COVERAGE_PATH}、决策树 src/decks/branded-tree.js 和本文件（改了路线之后跑）`);
   line(`node scripts/opening-report.js ${JSONL_PATH} --out ${MD_PATH}   # 从 JSONL 和 ${COVERAGE_PATH} 重新生成本文件`);
   line(`node scripts/opening-replay.js --seed ${(detail[0] ?? rows[0])?.seed ?? 0}   # 重放某一手搜出的路线，打出终场和打断数并和 JSONL 里的记录对照`);
   line('```');

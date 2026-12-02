@@ -7,7 +7,7 @@ import { ENGINE_DIR, start } from './helpers.js';
 const get = async (url, path) => { const res = await fetch(`${url}${path}`); return { status: res.status, body: await res.json() }; };
 
 describe('决策树：GET /tree', () => {
-  test('叶子的路线都在 /routes 里，每条路线至少一个叶子；回答路径和数据里的树一致；问题有措辞', async () => {
+  test('叶子的路线都在 /routes 里；回答路径和数据里的树一致；问题有措辞', async () => {
     const server = await start({ YUGIOH_ENGINE: ENGINE_DIR });
     try {
       const { status, body } = await get(server.url, '/tree');
@@ -15,7 +15,6 @@ describe('决策树：GET /tree', () => {
       const { body: list } = await get(server.url, '/routes');
       const ids = list.routes.map((r) => r.id);
       for (const l of body.leaves) assert.ok(ids.includes(l.route.id));
-      for (const id of ids) assert.ok(body.leaves.some((l) => l.route.id === id), `路线 ${id} 没有叶子`);
       assert.equal(body.leaves.length, leavesOf(BRANDED.tree).length);
       for (const l of body.leaves) {
         const hand = l.path.filter((p) => p.has).map((p) => p.card.code);

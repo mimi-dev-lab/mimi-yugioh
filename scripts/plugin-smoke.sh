@@ -137,7 +137,7 @@ has route-start "起手" "起手 · 共 17 步" "落胤起跳" "圣女接力" "�
 lacks route-start "花了什么" "中场的卡" "发动了" "个打断"
 has route-start "先攻" "起手手牌" "除外 0 张"
 seen route-first
-has route-first "第 1 / 17 步" "上一步" "下一步" "连播" "发动了 白之落胤" "花了什么" "换来什么" "手牌→场上" "中场的卡和它们此刻的作用" "初动" "堆墓" "进墓是为了第 8 步检索烙印开幕" "墓地 1 张" "除外 0 张" "来源 Game8" "页面版本 2026-11-20" "引擎验证于 2026-11-24"
+has route-first "第 1 / 17 步" "上一步" "下一步" "连播" "发动了 白之落胤" "花了什么" "换来什么" "手牌→场上" "中场的卡和它们此刻的作用" "初动" "堆墓" "进墓是为了第 8 步检索烙印开幕" "墓地 1 张" "除外 0 张" "来源 Game8" "页面版本 2026-11-20" "引擎验证于 2026-12-02"
 has route-first "积木" "落胤起跳" "第 1–2 步 · 这块的第 1 / 2 步" "要什么" "给什么" "白之落胤在手"
 lacks route-first "个打断"
 seen route-mid
@@ -275,7 +275,7 @@ for name in hover-route anim-mid route-mid; do
 done
 # 展开地图：地铁图每个站都画在图里（json 的 map），9 条路线 9 个终场站；点站跳到路线播放器那一步（枢纽站要先在图下面选路线），窄屏图在框里左右滑、页面不出横向滚动条
 seen map
-has map "展开地图" "汇流地铁图" "起手" "枢纽 · 6 条路线" "落胤起跳" "结束阶段大回收" "冰剑龙封场" "终场 · 基本展开" "个打断" "只看"
+has map "展开地图" "汇流地铁图" "起手" "枢纽 · 7 条路线" "落胤起跳" "结束阶段大回收" "冰剑龙封场" "终场 · 基本展开" "个打断" "只看"
 lacks map "%" "还差" "估值"
 seen map-jump
 has map-jump "第 8 / 17 步" "开幕搭桥" "基本展开｜白之落胤初动"
@@ -284,7 +284,7 @@ has map-phone "汇流地铁图" "落胤起跳"
 seen map-jump-phone
 has map-jump-phone "第 8 / 8 步 · 终场" "基本展开｜白之圣女初动"
 for name in map map-phone; do
-  node -e 'const j = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); const m = j.map; if (!m || m.stations < 20 || m.ends !== 9 || m.edges < 20 || m.outside.length) { console.error(JSON.stringify(m)); process.exit(1); }' "$ev/$name.json" || { echo "$name 的地铁图不对（站数、终场站数、边数，或有站画在图外），见 $ev/$name.json"; exit 1; }
+  node -e 'const j = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); const m = j.map; if (!m || m.stations < 20 || m.ends !== 12 || m.edges < 20 || m.outside.length) { console.error(JSON.stringify(m)); process.exit(1); }' "$ev/$name.json" || { echo "$name 的地铁图不对（站数、终场站数、边数，或有站画在图外），见 $ev/$name.json"; exit 1; }
 done
 node -e 'const j = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); if (!j.map.scrolls) { console.error(JSON.stringify(j.map)); process.exit(1); }' "$ev/map-phone.json" || { echo "map-phone 的图没有在框里左右滑（图比框宽才对），见 $ev/map-phone.json"; exit 1; }
 for name in map map-jump map-phone map-jump-phone; do

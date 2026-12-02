@@ -29,6 +29,7 @@ export const LOOKUP = [
     routes: [{ route: 'aluber' }, { route: 'branded-fusion-aluber', with: C.brandedFusion }],
     fallbacks: [
       { lack: C.aluber, have: [C.brandedFusion], route: 'branded-fusion', how: '烙印融合线不用阿卢绯尔，第二次融合用墓地的阿尔白斯之落胤当素材' },
+      { lack: C.aluber, have: [C.opening], route: 'opening-aluber', how: '回合一开始发动烙印开幕，弃一张用不上的手牌，从卡组把阿卢绯尔拿到手，之后和阿卢绯尔线一样' },
     ],
   },
   {
@@ -47,18 +48,36 @@ export const LOOKUP = [
   },
   {
     card: C.highSpirits,
-    routes: [{ route: 'high-spirits-fuwalos', with: C.fuwalos }, { route: 'high-spirits-shrouded', with: C.shroudedAlbion }, { route: 'high-spirits-albaz', with: C.albazOrig }],
+    // 「任意一只怪兽」那条不写 with：给对方看的那只不挑（龙族、鸟兽族、魔法师族的圣女、炎工之姬特都行，路线起手里是教导之圣女）
+    routes: [{ route: 'high-spirits-fuwalos', with: C.fuwalos }, { route: 'high-spirits-shrouded', with: C.shroudedAlbion }, { route: 'high-spirits-albaz', with: C.albazOrig }, { route: 'high-spirits-any' }],
     fallbacks: [
       { lack: C.fuwalos, have: [C.highSpirits, C.shroudedAlbion], route: 'high-spirits-shrouded', how: '烙印之气炎给对方看黑衣龙 阿尔比昂、从额外卡组把灰烬龙 落尘劣种送去墓地，再弃黑衣龙 阿尔比昂检索白之落胤；前几步和白之落胤线一样，中段不同：黑衣龙之艾克利西亚除外自己，改叫铁兽鸟 墨丘利耶，结束阶段由灰烬龙从卡组特殊召唤库妸㽗；终场多一只铁兽鸟 墨丘利耶' },
       { lack: C.shroudedAlbion, have: [C.highSpirits, C.fuwalos], route: 'high-spirits-fuwalos', how: '烙印之气炎给对方看软绵雀精、从额外卡组把击铁龙 猎宝机装送去墓地，再弃软绵雀精检索白之落胤；拿到白之落胤之后的步骤和白之落胤线完全一样' },
+      { lack: C.fuwalos, have: [C.highSpirits, C.dogmatika], route: 'high-spirits-any', how: '没有软绵雀精、黑衣龙 阿尔比昂、阿尔白斯之落胤时，给对方看手里任意一只能看的怪兽（这里是教导之圣女，送赫焉龙）检索白之落胤，同调三英的相剑师、特召卡尔塔西亚，结束阶段开幕接卢绯里昂，融合出冰剑龙' },
     ],
   },
   {
     card: C.albazOrig,
-    // 单拿阿尔白斯之落胤展不开（召唤后只能用自己和对方场上的怪兽融合，先攻时对方场上没有怪兽），要搭烙印之气炎当给对方看的龙族
-    routes: [{ route: 'high-spirits-albaz', with: C.highSpirits }],
+    // 单拿阿尔白斯之落胤展不开（召唤后只能用自己和对方场上的怪兽融合，先攻时对方场上没有怪兽），要搭烙印之气炎当给对方看的龙族，或搭卡尔塔西亚当融合的另一个素材
+    routes: [{ route: 'high-spirits-albaz', with: C.highSpirits }, { route: 'cartesia-albaz', with: C.cartesia }],
     fallbacks: [
       { lack: C.albazOrig, have: [C.highSpirits, C.fuwalos], route: 'high-spirits-fuwalos', how: '烙印之气炎改给对方看软绵雀精（鸟兽族，送击铁龙 猎宝机装），一样检索白之落胤，之后走白之落胤线' },
+    ],
+  },
+  {
+    card: C.opening,
+    // 烙印开幕起手：开幕从卡组拿阿卢绯尔，之后和阿卢绯尔线一样
+    routes: [{ route: 'opening-aluber' }],
+    fallbacks: [
+      { lack: C.opening, have: [C.aluber], route: 'aluber', how: '手里直接有阿卢绯尔，不用开幕去卡组拿，通常召唤它就开始' },
+    ],
+  },
+  {
+    card: C.cartesia,
+    // 卡尔塔西亚起手：通常召唤它，用它的效果把手里的阿尔白斯之落胤拿去融合
+    routes: [{ route: 'cartesia-albaz', with: C.albazOrig }],
+    fallbacks: [
+      { lack: C.albazOrig, have: [C.highSpirits], route: 'high-spirits-any', how: '没有阿尔白斯之落胤、手里有烙印之气炎时，气炎给对方看手里一只能看的怪兽（卡尔塔西亚这样的魔法师族也行，送赫焉龙）检索白之落胤，走三英、冰剑龙那条线' },
     ],
   },
 ];

@@ -55,8 +55,9 @@ export function routeBlocks(deck, routeId) {
 
 // 引擎操作序列里不参与匹配的：'finish' 是「之后的连锁窗口全放行直到回合结束」，随机起手搜索走到回合结束就停，不写它
 export const opsOf = (steps) => steps.flatMap((s) => s.do).filter((op) => op !== 'finish');
-// 两个操作「一样」的标准：键一样。coverHand 的匹配、积木写法的合并、opInBlocks 都用它，口径只此一处
-const keyOf = (op) => JSON.stringify(op);
+// 两个操作「一样」的标准：键一样。coverHand 的匹配、积木写法的合并、opInBlocks 都用它，口径只此一处。
+// 路线里的 { pickFirst: [code…] }（按先后选第一张有的）按它在路线自己起手上选的那张算，即 { pick: [第一张] }
+const keyOf = (op) => JSON.stringify(op?.pickFirst ? { pick: [op.pickFirst[0]] } : op);
 
 // 哪些路线用到这块积木：路线 id 列表，按卡组里路线的先后
 export const routesUsing = (deck, blockId) => deck.routes.filter((r) => (deck.blocks.segments[r.id] ?? []).some((s) => s.block === blockId)).map((r) => r.id);
@@ -138,6 +139,7 @@ export const LOOSE = {
   normalize: (op) => {
     if (op === 'pass' || op.place !== undefined || op.position !== undefined) return null;
     if (op.pick) return { pick: op.pick.length };
+    if (op.pickFirst) return { pick: 1 };
     if (op.option !== undefined) return 'option';
     return op;
   },
