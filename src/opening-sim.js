@@ -38,6 +38,10 @@ export function deal(deck, seed) {
 }
 
 // 关键卡：起手速查（deck.lookup）里的卡，按它的先后；返回手里有的，去重
+// 一手搜出的步骤里有没有展开：有发动、召唤、特殊召唤或连锁发动（只有盖放和结束回合的不算）
+const EXPANDS = ['activate', 'summon', 'special-summon'];
+export const hasExpansion = (steps) => steps.some((s) => s.do.some((op) => typeof op === 'object' && (EXPANDS.includes(op.idle) || op.chain !== undefined)));
+
 export const keyCardsIn = (deck, hand) => deck.lookup.map((l) => l.card).filter((code) => hand.includes(code));
 
 const codesOf = (cards) => cards.map((c) => c.code).sort((a, b) => a - b);

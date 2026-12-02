@@ -9,7 +9,7 @@
 // 起手类型：手里有的起手速查关键卡（keyCardsIn）的组合；一张都没有是空组合。
 // 纯逻辑：引擎由调用方传进来，不读文件。
 import { cardOf } from './deck.js';
-import { keyCardsIn } from './opening-sim.js';
+import { hasExpansion, keyCardsIn } from './opening-sim.js';
 import { playRoute } from './route.js';
 import { boardValue } from './search.js';
 
@@ -78,7 +78,7 @@ export const coveredHands = (rows, deck, coverage) => aligned(rows, coverage, de
 const recordedOf = (row) => Object.entries(row.routeValues ?? {}).filter(([, v]) => v !== null).map(([id]) => id).sort();
 
 // 统计（默认口径，放行路线没写的连锁窗口）：走得通的手数、走得通的 index 集合、照原样走得通的手数、每条路线走得通的手数（另记照原样的）、
-// 走不通的手按起手类型排的前 TOP_TYPES 名，和跑模拟时记录的（照原样）不一致的手数
+// 走不通的手按起手类型排的前 TOP_TYPES 名（每种另记搜索也只搜到盖放、结束回合的手数）、走不通的手里这种手的总数，和跑模拟时记录的（照原样）不一致的手数
 export function coverageStats(rows, deck, coverage) {
   const hands = aligned(rows, coverage, deck);
   const playable = hands.filter((h) => h.playable.length);
@@ -88,8 +88,9 @@ export function coverageStats(rows, deck, coverage) {
   for (const h of unplayable) {
     const keys = keyCardsIn(deck, h.row.hand);
     const k = keys.join(',');
-    const entry = types.get(k) ?? { keys, n: 0 };
+    const entry = types.get(k) ?? { keys, n: 0, noExpansion: 0 };
     entry.n++;
+    if (!hasExpansion(h.row.steps)) entry.noExpansion++;
     types.set(k, entry);
   }
   const byOrder = (a, b) => { // 起手速查的先后逐张比；没有关键卡的排在一样多的最后
@@ -99,7 +100,7 @@ export function coverageStats(rows, deck, coverage) {
   };
   const ranked = [...types.values()].sort((a, b) => b.n - a.n || byOrder(a.keys, b.keys));
   return {
-    total: rows.length, playable: playable.length, unplayable: unplayable.length, asIs: hands.filter((h) => h.asIs.length).length,
+    total: rows.length, playable: playable.length, unplayable: unplayable.length, unplayableNoExpansion: unplayable.filter((h) => !hasExpansion(h.row.steps)).length, asIs: hands.filter((h) => h.asIs.length).length,
     playableIndexes: new Set(playable.map((h) => h.row.index)),
     perRoute: deck.routes.map((r) => ({ id: r.id, name: r.name, hands: hands.filter((h) => h.playable.includes(r.id)).length, asIs: hands.filter((h) => h.asIs.includes(r.id)).length })),
     typeKinds: ranked.length, topTypes: ranked.slice(0, TOP_TYPES),
@@ -118,6 +119,7 @@ export function coverageLines(deck, s) {
   line(`票 #60、#62。现在卡组数据里的 ${deck.routes.length} 条路线，每手逐条走一遍：路线要的起手卡在这手里，再用这手的起手和种子在引擎里重放路线的步骤，每步都合法、走到回合结束才算走得通。路线没写的我方连锁窗口放行掉：起手里有路线以外能连锁的卡（如增殖的Z、落胤与圣女）时，引擎会多开这种窗口，或把路线里单独问发不发动的诱发并进连锁窗口，实战里就是点「不发动」或照样发动那张卡接着走。由 \`scripts/route-coverage.js\` 算，逐手结果在 \`${COVERAGE_PATH}\`；不重跑搜索。`);
   line();
   line(`- **${headline(s)}**（${pct(s.playable, s.total)}）；${s.unplayable} 手（${pct(s.unplayable, s.total)}）一条都走不通。`);
+  line(`- 走不通的 ${s.unplayable} 手里，${s.unplayableNoExpansion} 手连搜索搜出的最好展开也只有盖放和结束回合：在搜索的范围里一次发动或召唤都没找到，多半是手里只有手坑和魔陷的废手，不是路线缺口（搜索不是穷举，见「搜索上限和超上限的手」）。`);
   line(`- 照原样（一个窗口都不放行，路线的回应逐个对上引擎的提示）：${s.asIs}/${s.total} 手（${pct(s.asIs, s.total)}）。下面的数都按放行后的。`);
   line(`- 下面「积木覆盖率」「决策树导向」两节各给「÷${s.total}」和「÷能走通的 ${s.playable} 手」两个口径：÷${s.total} 里有 ${s.unplayable} 手是现有路线走不了的，量到的多半是路线缺口，不是积木或树本身。`);
   line(s.unlikeRecorded
@@ -132,8 +134,8 @@ export function coverageLines(deck, s) {
   line();
   line(`走不通的 ${s.unplayable} 手按起手类型（手里有的起手速查关键卡的组合）分，共 ${s.typeKinds} 种，前 ${s.topTypes.length} 名：`);
   line();
-  line('| 起手类型 | 手数 | 占走不通的手 |');
-  line('|---|---|---|');
-  for (const t of s.topTypes) line(`| ${typeName(deck, t.keys)} | ${t.n} | ${pct(t.n, s.unplayable)} |`);
+  line('| 起手类型 | 手数 | 占走不通的手 | 其中搜索也只能盖放 |');
+  line('|---|---|---|---|');
+  for (const t of s.topTypes) line(`| ${typeName(deck, t.keys)} | ${t.n} | ${pct(t.n, s.unplayable)} | ${t.noExpansion} |`);
   return out;
 }

@@ -94,6 +94,15 @@ describe('统计：走得通的手、走不通的手按起手类型排', () => {
     assert.throws(() => coverageStats(rows, BRANDED, coverage.map((c) => (c.index === 0 ? { ...c, withPass: ['gone'] } : c))), /路线 gone 不在卡组数据里/);
   });
 
+  test('走不通的手里，搜索也只搜到盖放和结束回合的另记（总数和每种起手类型）；搜出发动、召唤的不算', () => {
+    assert.equal(s.unplayableNoExpansion, 7); // 编的行步骤都只有结束回合
+    const expanded = rows.map((r) => (r.index === 2 ? { ...r, steps: [{ text: '召唤 阿卢绯尔', do: [{ idle: 'summon', code: C }, 'end-turn'] }] } : r));
+    const t = coverageStats(expanded, BRANDED, coverage);
+    assert.equal(t.unplayableNoExpansion, 6);
+    assert.deepEqual(t.topTypes.find((x) => x.keys.join() === String(C)), { keys: [C], n: 1, noExpansion: 0 });
+    assert.match(coverageLines(BRANDED, t).join('\n'), /走不通的 7 手里，6 手连搜索/);
+  });
+
   test('走得通的路线缺场面值：抛错并提示重跑', () => {
     assert.throws(() => coverageStats(rows, BRANDED, coverage.map((c) => (c.index === 0 ? { ...c, values: {} } : c))), /缺走得通的路线的场面值[\s\S]*route-coverage\.js/);
   });

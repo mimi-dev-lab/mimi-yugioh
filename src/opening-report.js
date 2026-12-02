@@ -3,7 +3,7 @@
 // 纯函数：只看传进来的行、覆盖数据和卡组数据，不读时间、不读文件；同样的行得到同样的文字（毫秒只在「总耗时」里出现，它来自行里记的 ms）。
 import { blockVariants, blocksSeenIn, coverHand, LOOSE, opInBlocks, opsOf, routesUsing } from './blocks.js';
 import { expand } from './deck.js';
-import { keyCardsIn } from './opening-sim.js';
+import { hasExpansion, keyCardsIn } from './opening-sim.js';
 import { cardOf } from './deck.js';
 import { leaflessRoutes, leavesOf, questionsOf, scoreTree } from './tree.js';
 import { COVERAGE_PATH, coverageLines, coverageStats, coveredHands } from './route-coverage.js';
@@ -54,8 +54,6 @@ function uniqueValue(rows, field) {
 
 // 积木覆盖率（票 #48）：每手的最好展开（steps 的操作序列）能不能只用积木拼出来，口径见 src/blocks.js 的 coverHand 和报告「积木覆盖率」一节。
 // 没有展开的手（最好展开里没有发动、召唤、特殊召唤和连锁发动，只有盖放和结束回合）没东西可拼，不算在分母里。
-const EXPANDS = ['activate', 'summon', 'special-summon'];
-const hasExpansion = (steps) => steps.some((s) => s.do.some((op) => typeof op === 'object' && (EXPANDS.includes(op.idle) || op.chain !== undefined)));
 
 function analyzeBlocks(rows, deck, { minLiftHands, playableIndexes }) {
   const variants = blockVariants(deck);
