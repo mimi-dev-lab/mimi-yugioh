@@ -8,7 +8,8 @@
 // 和 Game8 页面不一致的一处：路线 A 要用阿卢绯尔检索「赫之烙印」，但页面的卡表里没有它，只有烙印之气炎 ×3；这里按路线走得通改成 烙印之气炎 ×2 + 赫之烙印 ×1，其余照页面。
 import { LEVELS } from './branded-levels.js';
 import { BLOCKS, SEGMENTS as BLOCK_SEGMENTS } from './branded-blocks.js';
-import { ONCE_PER_TURN } from './branded-ledger.js';
+import { ONCE_PER_TURN_GISTS } from './branded-ledger.js';
+import { ONCE_PER_TURN_GENERATED } from './branded-once-per-turn.js';
 import { ENDGAMES } from './branded-endgames.js';
 import { LOOKUP } from './branded-lookup.js';
 import { DEFAULTS as ROLE_DEFAULTS, ROUTES as ROLE_ROUTES, TERMS as ROLE_TERMS } from './branded-roles.js';
@@ -114,4 +115,6 @@ export const EXTRA = [
   { code: 54757758, count: 1 }, // 沼地のドロゴン
 ];
 
+// 账本的「每回合一次」表：哪些效果是从卡牌脚本生成的，每个效果的一句话概括是手写的（两边都按 密码:第几个效果 对上）
+const ONCE_PER_TURN = ONCE_PER_TURN_GENERATED.map((e) => ({ ...e, gist: ONCE_PER_TURN_GISTS[`${e.code}:${e.label}`] }));
 export const BRANDED = { name: '烙印', source: SOURCE, roles: ROLES, cards: CARDS, main: MAIN, extra: EXTRA, levels: LEVELS, routes: ROUTES, lookup: LOOKUP, roleTags: { terms: ROLE_TERMS, defaults: ROLE_DEFAULTS, routes: ROLE_ROUTES }, blocks: { list: BLOCKS, segments: BLOCK_SEGMENTS }, ledger: { oncePerTurn: ONCE_PER_TURN }, endgames: ENDGAMES, tree: TREE, treeText: { questions: TREE_QUESTIONS } };
