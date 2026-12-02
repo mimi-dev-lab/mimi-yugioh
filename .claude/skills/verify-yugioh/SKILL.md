@@ -51,7 +51,7 @@ $P batch shots.txt [--jobs N]   # N 默认 3；./ci 的冒烟用 6
 - 桌面宽和手机宽各截一张（`--mobile`），`.json` 的 `overflowX` 要是 false。
 - 页面上出现 `NaN`、`undefined`、`Infinity`，或 `shot` 退出 1，就是失败。页面上出现百分比、「还差」、估值或旧功能（打牌、评分、记卡、进步曲线）的字样也是失败（冒烟查）。
 - **改界面的票**附截图，和 `~/work/.preview/yugioh/design-r3/` 里对应的 PNG 并排（`--design --compare`）。
-- **开 PR 前查截图是不是这一版截的**：`$P fresh <截图目录>`（证据目录或 `~/work/.preview/<slug>/` 里的那份）。`shot` / `batch` 把截图时的 `git rev-parse HEAD` 写进每张的 `.json`（`commit`）；有一张不是当前 HEAD 截的（之后又提交过、没有提交号、没有 `.json`）就列出来、退出 1，那几张重截。所以截图之前先提交，拷截图时连 `.json` 一起拷。
+- **开 PR 前查截图是不是这一版截的**：`$P fresh <截图目录>`（证据目录或 `~/work/.preview/<slug>/` 里的那份）。`shot` / `batch` 把截图时的 `git rev-parse HEAD` 写进每张的 `.json`（`commit`）；有一张不是当前 HEAD 截的（之后又提交过、截的时候有没提交的改动 `dirty`、没有提交号、没有 `.json`）就列出来、退出 1，那几张重截。所以截图之前先提交，拷截图时连 `.json` 一起拷。
 - 要给用户看：把截图拷到 `~/work/.preview/<slug>/`（连同 `.json`），汇报里写那份的绝对路径。`scripts/plugin-smoke.sh` 带 `YUGIOH_SMOKE_KEEP=<目录>` 跑时，过了会把截图都拷过去（编的单色卡图）。
 
 ## Cleanup

@@ -79,7 +79,7 @@ export function buildOncePerTurn(codes, scriptReader, overrides = []) {
     const rows = [];
     for (const e of effects) {
       if (!e.counter) continue;
-      const o = mine.find((x) => x.effect === e.name || x.effect === e.head || effects.find((y) => y.name === x.effect)?.head === e.head);
+      const o = mine.find((x) => effects.find((y) => y.name === x.effect).head === e.head); // 覆盖表指的那一组复制
       const n = o?.n ?? e.n;
       if (e.type === null && o?.n === undefined) throw new Error(`${code} 的 ${e.name} 由 ${e.helper} 造，推不出描述号和是不是可发动的：在覆盖表里写 n`);
       if (e.type !== null && !ACTIVATED.test(e.type)) continue;

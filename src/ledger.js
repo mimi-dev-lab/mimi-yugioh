@@ -17,7 +17,7 @@ export function checkLedger(deck) {
   for (const e of deck.ledger.oncePerTurn) {
     if (!deck.cards[e.code]) problems.push(`账本数据里的 ${e.code} 不在卡表里`);
     if (!Number.isInteger(e.n)) problems.push(`账本数据 ${e.code} 的 n 不是整数`);
-    if (!/^[①②③④⑤]$/.test(e.label ?? '') || !e.gist?.trim()) problems.push(`账本数据 ${e.code}:${e.n} 缺 label（①②③）或 gist`);
+    if (!/^[①②③④⑤⑥⑦⑧⑨]$/.test(e.label ?? '') || !e.gist?.trim()) problems.push(`账本数据 ${e.code}:${e.n} 缺 label（①②③）或 gist`);
     if (seen.has(entryKey(e))) problems.push(`账本数据 ${e.code}:${e.n}${e.zone ? `:${e.zone}` : ''} 重复`);
     seen.add(entryKey(e));
   }

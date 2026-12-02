@@ -47,6 +47,7 @@ for s in a["shots"]:
   const got = JSON.parse(readFileSync(join(ev, 'deck.json'), 'utf8'));
   assert.match(HEAD, /^[0-9a-f]{40}$/);
   assert.equal(got.commit, HEAD);
+  assert.equal(typeof got.dirty, 'boolean', '截的时候有没有没提交的改动');
   assert.equal(got.requests, 1, '原来的记录不丢');
 });
 
@@ -62,12 +63,14 @@ test('plugin-verify fresh：不是当前 HEAD 截的（别的提交号、没有�
   put('old', { commit: '0'.repeat(40) });
   put('nocommit', { requests: 3 });
   put('nojson');
+  put('dirty', { commit: HEAD, dirty: true }); // 提交号对，但截的时候有没提交的改动
   const r = spawnSync(PV, ['fresh', dir], { encoding: 'utf8', timeout: 10000 });
   assert.equal(r.status, 1, r.stdout + r.stderr);
-  for (const name of ['old.png', 'nocommit.png', 'nojson.png']) assert.match(r.stderr, new RegExp(`  ${name}: `));
+  for (const name of ['old.png', 'nocommit.png', 'nojson.png', 'dirty.png']) assert.match(r.stderr, new RegExp(`  ${name}: `));
   assert.doesNotMatch(r.stderr, /  now(-compare)?\.png/);
-  assert.match(r.stderr, /3 of 5 screenshots/);
-  for (const name of ['old', 'nocommit', 'nojson']) rmSync(join(dir, `${name}.png`));
+  assert.match(r.stderr, /4 of 6 screenshots/);
+  assert.match(r.stderr, /dirty\.png: [0-9a-f]{40} with uncommitted changes/);
+  for (const name of ['old', 'nocommit', 'nojson', 'dirty']) rmSync(join(dir, `${name}.png`));
   const ok = spawnSync(PV, ['fresh', dir], { encoding: 'utf8', timeout: 10000 });
   assert.equal(ok.status, 0, ok.stdout + ok.stderr);
   assert.match(ok.stdout, /all 2 screenshots/);
