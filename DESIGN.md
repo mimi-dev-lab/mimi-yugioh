@@ -32,7 +32,8 @@ src/decks/branded-endgames.js  烙印的目标终场：`{ hands（模拟手数�
 src/decks/branded-lookup.js  烙印的起手速查数据：关键卡 → 路线，缺卡改走哪条（只指向 branded-routes.js 里的路线 id）
 src/search.js        最好场面搜索（离线分析用，#37）：在决斗会话里做有限偏离的深度优先搜索（存档回滚、置换表），按场面值评估终场；上限按节点数；纯逻辑，见「随机起手模拟」
 src/opening-sim.js   随机起手模拟：发牌（mulberry32）、总种子派生每手种子、一手的模拟（搜索 + 已知路线取更好的）、记录重放和对照；纯逻辑，引擎、「现在」由调用方注入
-src/opening-report.js  随机起手模拟的报告：JSONL 的行 → 统计（含积木覆盖率）→ docs/opening-analysis.md 的文字；纯函数
+src/opening-report.js  随机起手模拟的报告：JSONL 的行 + 路线覆盖数据 → 统计（含积木覆盖率）→ docs/opening-analysis.md 的文字；纯函数
+src/route-coverage.js  路线覆盖（#60）：500 手里现有每条路线能不能照原样走通（要的起手卡在手里 + 引擎重放），覆盖数据 docs/route-coverage.jsonl 的格式、和 JSONL 对齐的检查、统计（N/500、走不通的手按起手类型排）和报告第一节的文字；引擎由调用方注入
 src/engine-files.js  读引擎数据：cards.cdb（node:sqlite）和卡牌脚本，给会话提供 cardReader、scriptReader、卡名；只读
 src/anim-stage.js   路线动画的舞台：尺寸（800×859）、每个区的位置（横幅 / 发动牌专用条、怪兽区、魔陷区、额外怪兽区、手牌、左右两列堆）、颜色、守备横放的缩放、占位矩形；纯数据和几何
 src/anim-plan.js    路线动画的计划：读一条重放过的路线，每步按引擎的 `moves`（含落点的 sequence）配动作（卡从哪个区飞到哪一格、融合 / 同调的素材和特效、发动的光和连锁号、守备横放），产出轨道表、每个位置的时间段和合成页的 HTML 片段；纯函数
@@ -48,7 +49,8 @@ scripts/sync-card-images.js  把卡组用到的卡图从 NAS 经 ssh（stat + ta
 launchd/             在 mac mini 上常驻用的 launchd 配置 jp.lifan.mimi-yugioh（见「在 mini 上常驻」）
 scripts/opening-sim.js  随机起手模拟（离线，#37）：固定种子发 5 张先攻起手，每手搜最好场面并试已知路线，每手一行追加到 JSONL，可续跑、可 `--shard` 并行；手动跑，不进 ./ci
 scripts/decision-tree.js  路线数据 + 500 手 JSONL → src/decks/branded-tree.js（改了路线、速查或重跑 500 手后跑，再跑 opening-report.js）
-scripts/opening-report.js  JSONL → docs/opening-analysis.md（纯计算）；`--merge` 把几个分片合成一份 JSONL
+scripts/opening-report.js  JSONL + docs/route-coverage.jsonl → docs/opening-analysis.md（纯计算）；`--merge` 把几个分片合成一份 JSONL
+scripts/route-coverage.js  JSONL → 现有路线逐手重放 → docs/route-coverage.jsonl，并重新生成报告、打印第一节（改了路线之后跑，约 10 秒，不进 ./ci）
 scripts/opening-common.js  opening-sim.js 和 opening-replay.js 共用：引擎数据目录的默认值、报错退出
 scripts/opening-replay.js  从 JSONL 取一手（`--seed` 或 `--index`）搜出的步骤，在引擎里重放，打出终场和打断数并和记录对照
 scripts/deploy.js    部署到 mini：导出 origin/main、核对、装依赖、换上、只重启自己的任务、冒烟；`--dry-run` 只演练
@@ -173,6 +175,8 @@ ci                   合并前的统一检查（land 跑它），检查项在 ch
 
 不进服务、不进页面。`scripts/opening-sim.js` 对随机起手搜最大化的展开，结果存成 `docs/opening-analysis.jsonl`，`scripts/opening-report.js` 由它生成 `docs/opening-analysis.md`。
 
+- **路线覆盖**（#60，报告第一节）：`scripts/route-coverage.js` 不重跑搜索，拿 JSONL 每手的起手和种子，把现在卡组数据里的每条路线照原样重放（要的起手卡 `needs` 在手里，`playRoute` 走到回合结束不抛错算走得通），逐手结果写 `docs/route-coverage.jsonl`（一行一手 `{ index, seed, routes }`），再重新生成报告。报告读这份数据写「N/500 手至少有一条路线走得通」、每条路线走得通的手数、走不通的手按起手类型（手里有的起手速查关键卡的组合）前 10 名；积木覆盖率和决策树导向各给「÷全部手」和「÷能走通的手」。覆盖数据和 JSONL 的手（index、种子）对不上、或含卡组数据里没有的路线，报告报错，提示重跑；和 JSONL 记录的 `routeValues` 不一致的手数写在第一节（路线数据在跑模拟之后改过）。`test/route-coverage.test.js` 核对提交的覆盖数据等于用现在的路线数据重放的，所以改了路线要跑一次 `node scripts/route-coverage.js`。重跑模拟（分片）之后：先 `route-coverage.js 各分片`，再 `opening-report.js 各分片 --merge`。
+
 - **发牌**：总种子（默认 `DEFAULT_SEED`）按 mulberry32 派生每手的种子，所以 `--count` 少的是多的前缀。每手：主卡组 40 张按这手的种子洗牌取前 5 张当先攻起手；引擎里剩下的牌由 `openHandSession` 用同一个种子洗（和路线重放同一个入口）。
 - **场面值** = 10 × 终场的打断数 + 1 × 剩余手牌数（`src/search.js` 的 `boardValue`；打断数由 `src/interrupts.js` 按卡组数据里的条件算，和路线终场汇总同一个函数）。
 - **搜索**（`searchSession`）：有限偏离深度优先，每个提示上先排好试的先后（起手含某条已知路线的初动卡时，路线展平成回应序列当参考；其次路线里出现过的动作和选过的卡、卡表里打断数和作用高的卡；结束回合排最后；连锁窗口里路线没用过的发动排在放行后面），一条路线上最多 `MAX_DISCREPANCY`(2) 处不走排第一的，先搜 0 处、再 1 处、再 2 处。主阶段提示上有置换表。选卡同一密码只算一种，选一张最多试 `MAX_BRANCH`(5) 个、选多张最多 `MAX_COMBOS`(4) 种组合；放哪一格和表示形式只试第一个；不进战斗阶段、不改变表示形式、不盖放没有打断数的卡；一条路线最多 `MAX_RESPONSES`(250) 个回应。这些是近似：搜出的是「这个范围里最好的」，场面值保证可达（见下面的重放核对），不保证是理论最高。
@@ -181,7 +185,7 @@ ci                   合并前的统一检查（land 跑它），检查项在 ch
 - **重放核对**：搜出的步骤再用 `playRoute` 重放一次，场面值对不上就不采信搜索值（`searchReplayOk: false`，报告里写手数）。`scripts/opening-replay.js` 是同一件事的命令行：取 JSONL 里那手的步骤重放，和记录对照。
 - **JSONL 一行一手**：字段见 `src/opening-sim.js` 开头。续跑：读已有的 JSONL，跳过已完成的 index，最后一行没写完就丢掉重写；已有的行的总种子或上限和这次对不上就报错退出。`--shard i/K` 只跑 index 对 K 取余等于 i 的手，K 个进程各写自己的文件并行跑，`opening-report.js --merge` 合成一份。
 - **引擎目录**：`--engine`，其次 `$YUGIOH_ENGINE`，默认 `~/.cache/mimi-yugioh/engine`（`scripts/opening-common.js`）。和服务的默认（`$YUGIOH_DATA/engine`，见「环境变量」）不同，是有意的：离线分析是手动跑的脚本，不碰用户数据目录 `~/.mimi-yugioh`，用测试和 `./ci` 共用的那份缓存。
-- **报告**：纯计算，同一份 JSONL 同一份文字；行里的总种子或搜索上限不止一个值（不同参数的 JSONL 混在一起）就报错，不出报告；每个数字能由 JSONL 重算，重算命令写在报告最后一节。**积木覆盖率**（`analyze` 的 `blocks`，报告「积木覆盖率」一节，口径也在「怎么跑的」里提了一句）：拿每手最好展开的引擎操作序列（`steps[].do` 接起来，`finish` 不算），看它能不能切成若干段、首尾相接，每段和某块积木的某个写法一字不差（`coverHand`；写法取自现在的路线数据）。严格口径连选了哪张卡、放哪一格、表示形式都要一样（卡号相同、选的卡不同算不同）；开头的 pass（回合开始时手坑的连锁窗口）和结尾的 pass（放行连锁窗口）不算。放宽口径不看放哪一格、表示形式、pass，选了什么卡、选第几项也不看，只比发动、召唤、连锁发动哪张卡和是 / 否。最好展开里没有发动、召唤、特殊召唤和连锁发动（只有盖放和结束回合）的手没东西可拼，不进分母。报告开头先写结论（严格 / 放宽两个口径各按有展开的手和全部手两个分母，选卡不是主因与否、展开只拼上开头一段、拼得出的手里没用到的积木、常见起手卡在拼得出的手里一手都没有的），再列每块积木在拼得出的手里用到几手和整段出现在几手里，和没拼出的手的共同点（停在哪一步、接不上的操作有没有积木含它、平均打断数、起手里比拼得出的手更常有的卡），都由 JSONL 的步骤算出。`test/opening-report.test.js` 里有一条：提交的报告等于从提交的 JSONL 重新生成的。
+- **报告**：纯计算，同一份 JSONL 同一份文字；行里的总种子或搜索上限不止一个值（不同参数的 JSONL 混在一起）就报错，不出报告；每个数字能由 JSONL 和路线覆盖数据重算，重算命令写在报告最后一节。**积木覆盖率**（`analyze` 的 `blocks`，报告「积木覆盖率」一节，口径也在「怎么跑的」里提了一句）：拿每手最好展开的引擎操作序列（`steps[].do` 接起来，`finish` 不算），看它能不能切成若干段、首尾相接，每段和某块积木的某个写法一字不差（`coverHand`；写法取自现在的路线数据）。严格口径连选了哪张卡、放哪一格、表示形式都要一样（卡号相同、选的卡不同算不同）；开头的 pass（回合开始时手坑的连锁窗口）和结尾的 pass（放行连锁窗口）不算。放宽口径不看放哪一格、表示形式、pass，选了什么卡、选第几项也不看，只比发动、召唤、连锁发动哪张卡和是 / 否。最好展开里没有发动、召唤、特殊召唤和连锁发动（只有盖放和结束回合）的手没东西可拼，不进分母。报告开头先写结论（严格 / 放宽两个口径各按有展开的手和全部手两个分母，选卡不是主因与否、展开只拼上开头一段、拼得出的手里没用到的积木、常见起手卡在拼得出的手里一手都没有的），再列每块积木在拼得出的手里用到几手和整段出现在几手里，和没拼出的手的共同点（停在哪一步、接不上的操作有没有积木含它、平均打断数、起手里比拼得出的手更常有的卡），都由 JSONL 的步骤算出。`test/opening-report.test.js` 里有一条：提交的报告等于从提交的 JSONL 和覆盖数据重新生成的。
 
 ## 数据目录
 

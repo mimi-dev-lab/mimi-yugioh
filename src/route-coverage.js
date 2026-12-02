@@ -1,5 +1,5 @@
 // 路线覆盖（#60）：500 手随机起手里，现在卡组数据的每条路线能不能照原样走通。不重跑搜索：起手和种子取自 docs/opening-analysis.jsonl。
-// 「走得通」：路线要的起手卡（route.needs）在这手里，并且把路线的步骤原样喂给这手的起手和种子，引擎每步都接得住、走到回合结束（playRoute 不抛错）。
+// 「走得通」：路线要的起手卡（route.needs）在这手里（先查它省掉大部分重放：500 手不查它直接全部重放要约 1 分钟，结果一样），并且把路线的步骤原样喂给这手的起手和种子，引擎每步都接得住、走到回合结束（playRoute 不抛错）。
 // 覆盖数据（docs/route-coverage.jsonl）一行一手 { index, seed, routes }：routes 是这手走得通的路线 id，按卡组数据里的先后；由 scripts/route-coverage.js 用 coverRows 算，
 // 报告（src/opening-report.js）读它写「路线覆盖」一节，积木覆盖率、决策树导向的「÷能走通的手」也按它。
 // 起手类型：手里有的起手速查关键卡（keyCardsIn）的组合；一张都没有是空组合。
