@@ -7,6 +7,8 @@
 # 架构约定的几条（AGENTS.md「架构约定」）各一行，规则写在 scripts/check.js。
 
 !ci-lock         sh scripts/ci-lock.sh
+# 规矩文件的形状（共用脚本，从共用原件拷来；本仓的例外在 checks/rules-shape.exceptions）
+rules-shape      checks/rules-shape
 !engine          node scripts/prepare-engine.js "$HOME/.cache/mimi-yugioh/engine"
 !deps            npm ci --silent --ignore-scripts
 test             npm test --silent

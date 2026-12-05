@@ -1,0 +1,232 @@
+#!/usr/bin/env python3
+"""各仓共用的「规矩形状」检查：防「规矩其实没被加载」这类静默失败。
+
+  checks/rules-shape [仓根]   查四件事，违反的每条一行「rules-shape: …」，有就退出 1
+  checks/rules-shape --selftest
+
+  1. AGENTS.md 不超过 60 行
+  2. CLAUDE.md 是指向 AGENTS.md 的软链（不是一行 `@AGENTS.md`，也不是一行 markdown 链接：那两种 Claude 不一定读得到）
+  3. 仓里没有 docs/agents/ 目录（统一用领域那份）
+  4. 规矩文件（AGENTS.md、CLAUDE.md、CODING_STANDARDS.md）里没有已退役的词，词表是下面的 RETIRED（「银月」是 Orca 的 bot，不算）
+
+按仓登记例外：仓里的 checks/rules-shape.exceptions，一行一条，三段用 | 隔开，缺一段不认：
+  <检查名> <路径> | <理由> | <到哪一步去掉>
+  检查名：agents-lines、claude-symlink、docs-agents、retired-words；路径是它管的那个文件或目录（AGENTS.md、CLAUDE.md、docs/agents、
+  CODING_STANDARDS.md……）；空行和 # 开头的行跳过。一条例外对应的检查已经过了（理由没了）也算没过，逼着删掉这一行。
+  例外文件每个仓自己的，不随同步分发；本脚本和 ./ci 一样是共用的原件，不在使用它的仓里改；改原件，再同步发出去。
+
+来源：规矩分层后，没被加载的规矩文件不会报错，要靠机械检查发现。
+回头看：各仓的规矩都改干净、例外文件空了很久，就把例外机制删掉；词表要改时只改 RETIRED。
+
+为什么自己写：现成的 AGENTS.md 检查工具要么只管单个 prompt 文件、要么是改写技能，没有一个查「行数、软链、docs/agents、退役词」并支持按仓登记例外、能整份分发到各仓的。
+"""
+import os
+import re
+import sys
+import tempfile
+from pathlib import Path
+
+MAX_AGENTS_LINES = 60
+EXCEPTIONS = "checks/rules-shape.exceptions"
+RULE_FILES = ("AGENTS.md", "CLAUDE.md", "CODING_STANDARDS.md")
+CHECKS = ("agents-lines", "claude-symlink", "docs-agents", "retired-words")
+# 已退役的词：(显示名, 正则)。`hermes -p` 被 Hermes 一条盖住，不另列。clarify 是 Hermes 的工具名，加词界避免命中日常英文里的 clarifying；其余大小写都认（带点的隐藏目录写法也算）
+RETIRED = [
+    ("Hermes", re.compile(r"hermes", re.I)),
+    ("MEDIA:", re.compile(r"MEDIA:")),
+    ("clarify", re.compile(r"\bclarify\b")),
+    ("herdr", re.compile(r"herdr", re.I)),
+    ("出件箱", re.compile(r"出件箱")),
+    ("tell-user", re.compile(r"tell-user")),
+    ("web_extract", re.compile(r"web_extract")),
+    ("delegate_task", re.compile(r"delegate_task")),
+    ("capability-search", re.compile(r"capability-search")),
+]
+
+
+def read_exceptions(root):
+    """({(检查名, 路径)}, [格式不对的说明])。"""
+    path = root / EXCEPTIONS
+    found, errors = set(), []
+    if not path.is_file():
+        return found, errors
+    for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        parts = [p.strip() for p in line.split("|")]
+        head = parts[0].split()
+        if len(parts) != 3 or not all(parts) or len(head) != 2:
+            errors.append(f"{EXCEPTIONS}:{n} 要写成「<检查名> <路径> | <理由> | <到哪一步去掉>」，三段都不能空")
+        elif head[0] not in CHECKS:
+            errors.append(f"{EXCEPTIONS}:{n} 不认识的检查名「{head[0]}」（只有 {'、'.join(CHECKS)}）")
+        else:
+            found.add((head[0], head[1]))
+    return found, errors
+
+
+def findings(root):
+    """没登记例外的违反：[(检查名, 路径, 说明)]；一并包含「例外已不需要」。"""
+    out = []
+
+    agents = root / "AGENTS.md"
+    if not agents.is_file():
+        out.append(("agents-lines", "AGENTS.md", "没有 AGENTS.md"))
+    else:
+        text = agents.read_text(encoding="utf-8")
+        n = text.count("\n") + (0 if text.endswith("\n") or not text else 1)  # 和 wc -l 一致（splitlines 还会在换页符等处断开）
+        if n > MAX_AGENTS_LINES:
+            out.append(("agents-lines", "AGENTS.md", f"AGENTS.md 有 {n} 行，上限 {MAX_AGENTS_LINES}（细节挪到领域那一层或技能里）"))
+
+    claude = root / "CLAUDE.md"
+    if os.path.islink(claude):
+        target = os.readlink(claude)
+        ok = os.path.normpath(target) == "AGENTS.md"
+        state = f"指向 {target}" if not ok else ""
+    elif claude.exists():
+        ok, state = False, "是普通文件（一行 @AGENTS.md 或 markdown 链接都不行）"
+    else:
+        ok, state = False, "不存在"
+    if not ok:
+        out.append(("claude-symlink", "CLAUDE.md", f"CLAUDE.md 要是指向 AGENTS.md 的软链（ln -s AGENTS.md CLAUDE.md），现在{state}"))
+
+    if (root / "docs" / "agents").exists():
+        out.append(("docs-agents", "docs/agents", "仓里不放 docs/agents/（旧版，统一用领域那份），删掉这个目录"))
+
+    for name in RULE_FILES:
+        f = root / name
+        if os.path.islink(f) or not f.is_file():
+            continue  # 软链读出来是别的文件的内容（该查的是软链指向的那个）
+        text = f.read_text(encoding="utf-8", errors="replace").split("\n")
+        for word, rx in RETIRED:
+            hits = [i for i, line in enumerate(text, 1) if rx.search(line)]
+            if hits:
+                more = f"，共 {len(hits)} 行" if len(hits) > 1 else ""
+                out.append(("retired-words", name, f"{name}:{hits[0]} 有已退役的词「{word}」{more}"))
+    return out
+
+
+def violations(root):
+    root = Path(root)
+    allowed, out = read_exceptions(root)
+    got = findings(root)
+    used = set()
+    for check, path, msg in got:
+        if (check, path) in allowed:
+            used.add((check, path))
+        else:
+            out.append(msg)
+    for check, path in sorted(allowed - used):
+        out.append(f"{EXCEPTIONS} 里「{check} {path}」已经不需要了（检查已经过了），删掉这一行")
+    return out
+
+
+def selftest():
+    import shutil
+
+    made = []
+
+    def repo(agents="x\n", claude="link", docs_agents=False, rules=None, exceptions=None):
+        """claude：link = 指向 AGENTS.md 的软链；None = 不存在；其它字符串 = 普通文件的内容。"""
+        t = Path(tempfile.mkdtemp(prefix="rules-shape-"))
+        made.append(t)
+        if agents is not None:
+            (t / "AGENTS.md").write_text(agents)
+        if claude == "link":
+            os.symlink("AGENTS.md", t / "CLAUDE.md")
+        elif claude is not None:
+            (t / "CLAUDE.md").write_text(claude)
+        if docs_agents:
+            (t / "docs" / "agents").mkdir(parents=True)
+        for name, text in (rules or {}).items():
+            (t / name).write_text(text)
+        if exceptions is not None:
+            (t / "checks").mkdir()
+            (t / EXCEPTIONS).write_text(exceptions)
+        return t
+
+    failed = 0
+
+    def expect(name, root, needles):
+        """needles 空 = 要全过；否则每条都要出现在输出里，而且不能有多余的违反（条数一致）。"""
+        nonlocal failed
+        got = violations(root)
+        text = "\n".join(got)
+        if (not needles and got) or len(got) != len(needles) or any(n not in text for n in needles):
+            print(f"FAIL {name}: 要 {needles or '全过'}，得到 {got}")
+            failed = 1
+
+    try:
+        expect("全合规", repo(), [])
+        # 1. 行数
+        expect("AGENTS.md 正好 60 行", repo(agents="x\n" * 60), [])
+        expect("AGENTS.md 61 行", repo(agents="x\n" * 61), ["AGENTS.md 有 61 行"])
+        expect("换页符不算换行（和 wc -l 一致）", repo(agents="x\x0c" * 100 + "\n"), [])
+        expect("没有 AGENTS.md", repo(agents=None), ["没有 AGENTS.md"])
+        # 2. 软链
+        expect("CLAUDE.md 是一行 @AGENTS.md", repo(claude="@AGENTS.md\n"), ["普通文件"])
+        expect("CLAUDE.md 是一行 markdown 链接", repo(claude="本仓的规矩见 [AGENTS.md](AGENTS.md)。\n"), ["普通文件"])
+        expect("没有 CLAUDE.md", repo(claude=None), ["不存在"])
+        other = repo(claude=None)
+        os.symlink("README.md", other / "CLAUDE.md")
+        expect("CLAUDE.md 软链指向别的文件", other, ["指向 README.md"])
+        dot = repo(claude=None)
+        os.symlink("./AGENTS.md", dot / "CLAUDE.md")
+        expect("软链写成 ./AGENTS.md 也行", dot, [])
+        # 3. docs/agents/
+        expect("有 docs/agents/", repo(docs_agents=True), ["docs/agents/"])
+        only_docs = repo()
+        (only_docs / "docs").mkdir()
+        expect("只有 docs/ 不算", only_docs, [])
+        # 4. 退役词：每个词各一条，退役词在 AGENTS.md、CODING_STANDARDS.md 里都查
+        # 词表写死一份在这里（票上列的那些，hermes -p 归 Hermes 盖住）：不拿 RETIRED 自己当期望，少一个词才会红
+        for word in ["Hermes", "MEDIA:", "clarify", "herdr", "出件箱", "tell-user", "web_extract", "delegate_task", "capability-search"]:
+            expect(f"AGENTS.md 里有「{word}」", repo(agents=f"先 {word} 再说\n"), [f"「{word}」"])
+        expect("CODING_STANDARDS.md 里有退役词", repo(rules={"CODING_STANDARDS.md": "a\nb Hermes\n"}), ["CODING_STANDARDS.md:2"])
+        expect("银月不算退役词", repo(agents="银月是 Orca 的 bot\n"), [])
+        expect("clarifying 不算 clarify", repo(agents="clarifying the rules\n"), [])
+        expect("hermes -p 被 Hermes 盖住", repo(agents="跑 hermes -p smoke\n"), ["「Hermes」"])
+        expect("带点的隐藏目录写法也算", repo(agents="看 .hermes/config\n"), ["「Hermes」"])
+        many = repo(agents="Hermes\nx\nHermes\n")
+        expect("同一个词多行只报一条", many, ["AGENTS.md:1 有已退役的词「Hermes」，共 2 行"])
+        # 例外
+        ex = "retired-words AGENTS.md | 全篇讲旧的 | 重写 AGENTS.md 那一步\n"
+        expect("例外放过对应的检查", repo(agents="Hermes\n", exceptions=ex), [])
+        expect("例外只管它写的那个文件", repo(agents="Hermes\n", rules={"CODING_STANDARDS.md": "Hermes\n"}, exceptions=ex), ["CODING_STANDARDS.md:1"])
+        expect("例外只管它写的那个检查", repo(agents="x\n" * 61 + "Hermes\n", exceptions=ex), ["有 62 行"])
+        expect("例外已经不需要", repo(exceptions=ex), ["「retired-words AGENTS.md」已经不需要"])
+        expect("例外缺理由", repo(exceptions="retired-words AGENTS.md | | 重写\n"), ["三段都不能空"])
+        expect("例外缺去掉的步骤", repo(exceptions="retired-words AGENTS.md | 理由\n"), ["三段都不能空"])
+        expect("不认识的检查名", repo(exceptions="foo AGENTS.md | 理由 | 步骤\n"), ["不认识的检查名「foo」"])
+        expect("注释和空行跳过", repo(exceptions="# 注释\n\n"), [])
+        all4 = repo(
+            agents="x\n" * 61 + "Hermes\n",
+            claude="@AGENTS.md\n",
+            docs_agents=True,
+            exceptions=(
+                "agents-lines AGENTS.md | 太长 | 重写\nclaude-symlink CLAUDE.md | 旧 | 重写\n"
+                "docs-agents docs/agents | 旧 | 删目录那一步\nretired-words AGENTS.md | 旧 | 重写\n"
+            ),
+        )
+        expect("四类例外各放过各的", all4, [])
+        print("selftest ok" if not failed else "selftest FAIL")
+        return failed
+    finally:
+        for t in made:
+            shutil.rmtree(t, ignore_errors=True)
+
+
+def main(argv):
+    if argv == ["--selftest"]:
+        return selftest()
+    if len(argv) > 1 or any(a.startswith("-") for a in argv):
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    root = Path(argv[0] if argv else ".").resolve()
+    bad = violations(root)
+    for line in bad:
+        print(f"rules-shape: {line}", file=sys.stderr)
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

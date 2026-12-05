@@ -2,7 +2,7 @@
 // 用法：node scripts/deploy.js [--dry-run] [<提交>]。退出码跟冒烟（scripts/smoke.js）。
 // --dry-run：只导出到系统临时目录并逐文件核对，再打出真跑时会做的事（换哪个目录、plist 变没变、重启哪个任务）；不写部署目录、不装依赖、不碰 launchd、不冒烟。步骤见 DESIGN.md「在 mini 上常驻」，上线顺序见 README「上线清单」
 import { execFileSync } from 'node:child_process';
-import { copyFile, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, mkdtemp, readFile, readdir, readlink, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,7 +22,7 @@ const step = (what) => console.log(`部署 ${what}`);
 async function filesUnder(dir) {
   const out = [];
   for (const entry of await readdir(dir, { withFileTypes: true, recursive: true })) {
-    if (entry.isFile()) out.push(relative(dir, join(entry.parentPath, entry.name)));
+    if (entry.isFile() || entry.isSymbolicLink()) out.push(relative(dir, join(entry.parentPath, entry.name)));
   }
   return out.sort();
 }
@@ -38,7 +38,10 @@ async function verify(dir, sha) {
   }
   for (const file of want) {
     const committed = execFileSync('git', ['show', `${sha}:${file}`], { cwd: REPO, maxBuffer: 1 << 26 });
-    if (!committed.equals(await readFile(join(dir, file)))) throw new Error(`导出的 ${file} 和 ${sha.slice(0, 7)} 里的不一样`);
+    // 软链（比如 CLAUDE.md -> AGENTS.md）提交里存的是链接的目标，不是目标文件的内容
+    const path = join(dir, file);
+    const actual = (await lstat(path)).isSymbolicLink() ? Buffer.from(await readlink(path)) : await readFile(path);
+    if (!committed.equals(actual)) throw new Error(`导出的 ${file} 和 ${sha.slice(0, 7)} 里的不一样`);
   }
 }
 
